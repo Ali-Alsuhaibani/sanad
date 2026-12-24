@@ -1,0 +1,375 @@
+import pytest
+from fastapi.testclient import TestClient
+from mcp.server.mcpserver.exceptions import ToolError
+
+import mcp_server
+from duplicates import looks_same
+from extract import extract_with_rules
+from main import app
+
+PASSWORD = "test-password"
+
+
+@pytest.fixture
+def supervisor(tmp_path, monkeypatch):
+    # Each test gets an empty database, and never calls the real AI
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with TestClient(app) as client:
+        client.post("/setup", json={"username": "boss", "password": PASSWORD})
+        yield client
+
+
+def log_in_as(supervisor, role):
+    supervisor.post("/users", json={"username": role, "password": PASSWORD, "role": role})
+    client = TestClient(app)
+    assert client.post("/login", json={"username": role, "password": PASSWORD}).status_code == 200
+    return client
+
+
+def add_fault(client, **changes):
+    fault = {"machine": "Lathe 2", "description": "Oil leak", "injuries": False, "damage": False}
+    return client.post("/faults", json={**fault, **changes})
+
+
+def change(client, fault_id, status):
+    return client.patch(f"/faults/{fault_id}", json={"status": status})
+
+
+# --- Faults ---
+
+def test_new_fault_is_listed_with_reporter(supervisor):
+    assert add_fault(supervisor).json()["status"] == "new"
+    faults = supervisor.get("/faults").json()
+    assert len(faults) == 1
+    assert faults[0]["reported_by"] == "boss"
+
+
+def test_injury_question_must_be_answered(supervisor):
+    response = supervisor.post("/faults", json={"machine": "Lathe 2", "description": "Leak", "damage": False})
+    assert response.status_code == 422
+
+
+def test_full_lifecycle(supervisor):
+    add_fault(supervisor)
+    assert change(supervisor, 1, "in_progress").status_code == 200
+    assert change(supervisor, 1, "done").json()["status"] == "done"
+
+
+def test_cannot_skip_to_done(supervisor):
+    add_fault(supervisor)
+    assert change(supervisor, 1, "done").status_code == 400
+
+
+def test_unknown_fault_returns_404(supervisor):
+    assert change(supervisor, 99, "in_progress").status_code == 404
+
+
+def test_urgent_faults_come_first(supervisor):
+    for priority in ["low", "urgent", "medium"]:
+        add_fault(supervisor, priority=priority, machine="Machine " + priority)
+    assert [f["priority"] for f in supervisor.get("/faults").json()] == ["urgent", "medium", "low"]
+
+
+def test_injury_is_always_urgent(supervisor):
+    assert add_fault(supervisor, injuries=True, priority="low").json()["priority"] == "urgent"
+    assert supervisor.patch("/faults/1/priority", json={"priority": "low"}).status_code == 400
+
+
+# --- The same fault reported twice ---
+
+def test_second_report_asks_before_saving(supervisor):
+    add_fault(supervisor)
+    response = add_fault(supervisor, machine="lathe number 2", description="Oil on the floor")
+    assert response.status_code == 409
+    assert response.json()["detail"]["similar"][0]["id"] == 1
+    assert len(supervisor.get("/faults").json()) == 1
+
+
+def test_person_can_say_it_is_a_different_fault(supervisor):
+    add_fault(supervisor)
+    fault = {"machine": "Lathe 2", "description": "Broken light", "injuries": False, "damage": False}
+    assert supervisor.post("/faults?is_new=true", json=fault).json()["id"] == 2
+
+
+def test_joining_keeps_a_new_injury(supervisor):
+    technician = log_in_as(supervisor, "technician")
+    add_fault(supervisor, priority="low")
+    report = {"machine": "Lathe 2", "description": "Oil leak", "damage": False,
+              "injuries": True, "injury_details": "Sami slipped"}
+    fault = technician.post("/faults/1/confirm", json=report).json()
+    assert (fault["priority"], fault["injuries"], fault["injury_details"]) == ("urgent", 1, "Sami slipped")
+    assert fault["also_reported_by"] == "technician"
+
+
+def test_details_show_what_each_person_wrote(supervisor):
+    technician = log_in_as(supervisor, "technician")
+    add_fault(supervisor)
+    report = {"machine": "Lathe 2", "description": "The floor is wet", "injuries": False, "damage": False}
+    technician.post("/faults/1/confirm", json=report)
+    fault = supervisor.get("/faults/1").json()
+    assert (fault["description"], fault["location"]) == ("Oil leak", "")
+    assert [(r["username"], r["description"]) for r in fault["joined_reports"]] == [("technician", "The floor is wet")]
+    assert supervisor.get("/faults/99").status_code == 404
+    assert TestClient(app).get("/faults/1").status_code == 401
+
+
+def test_joining_never_removes_an_injury(supervisor):
+    add_fault(supervisor, injuries=True)
+    report = {"machine": "Lathe 2", "description": "Oil", "injuries": False, "damage": False, "priority": "low"}
+    fault = supervisor.post("/faults/1/confirm", json=report).json()
+    assert (fault["priority"], fault["injuries"]) == ("urgent", 1)
+
+
+def test_a_finished_fault_is_not_a_duplicate(supervisor):
+    add_fault(supervisor)
+    change(supervisor, 1, "in_progress")
+    change(supervisor, 1, "done")
+    assert add_fault(supervisor).status_code == 200
+
+
+@pytest.mark.parametrize("first, second, same", [
+    (("المكينة الثالثة", ""), ("ماكينه رقم ٣", "المصنع 33"), True),
+    (("المخرطة", "المصنع رقم ثلاثه"), ("مخرطة", "مصنع 3"), True),
+    (("المنشار", "الورشة رقم 33"), ("منشار", "ورشة 33"), True),
+    (("المنشار", "الورشة رقم 33"), ("المنشار", "الورشة رقم 12"), False),
+    (("Machine 3", ""), ("Machine 33", ""), False),
+    (("Laser cutter", "Hall B"), ("cutter", ""), True),
+    (("Pump 7", ""), ("Lathe 7", ""), False),
+])
+def test_looks_same(first, second, same):
+    a, b = ({"machine": machine, "location": location} for machine, location in (first, second))
+    assert looks_same(a, b) is same
+
+
+# --- Login and roles ---
+
+def test_login_is_required(supervisor):
+    visitor = TestClient(app)
+    assert visitor.get("/faults").status_code == 401
+    assert add_fault(visitor).status_code == 401
+
+
+def test_wrong_password_is_rejected(supervisor):
+    response = TestClient(app).post("/login", json={"username": "boss", "password": "wrong-password"})
+    assert response.status_code == 401
+
+
+def test_setup_works_only_once(supervisor):
+    response = TestClient(app).post("/setup", json={"username": "other", "password": PASSWORD})
+    assert response.status_code == 403
+
+
+def test_logout_ends_the_session(supervisor):
+    supervisor.post("/logout")
+    assert supervisor.get("/me").status_code == 401
+
+
+def test_technician_repairs_but_cannot_set_priority(supervisor):
+    technician = log_in_as(supervisor, "technician")
+    add_fault(technician)
+    assert technician.patch("/faults/1/priority", json={"priority": "low"}).status_code == 403
+    assert change(technician, 1, "in_progress").json()["assigned_to"] == "technician"
+
+
+def test_engineer_sets_priority_and_repairs(supervisor):
+    engineer = log_in_as(supervisor, "engineer")
+    add_fault(engineer)
+    assert engineer.patch("/faults/1/priority", json={"priority": "high"}).json()["priority"] == "high"
+    assert change(engineer, 1, "in_progress").json()["assigned_to"] == "engineer"
+
+
+def test_only_supervisor_adds_accounts(supervisor):
+    technician = log_in_as(supervisor, "technician")
+    response = technician.post("/users", json={"username": "x", "password": PASSWORD, "role": "supervisor"})
+    assert response.status_code == 403
+
+
+# --- Editing accounts (the supervisor is account 1, the next one is 2) ---
+
+def test_rename_keeps_the_persons_reports(supervisor):
+    technician = log_in_as(supervisor, "technician")
+    add_fault(technician)
+    change(technician, 1, "in_progress")
+    assert supervisor.patch("/users/2", json={"username": "saleh"}).status_code == 200
+    fault = supervisor.get("/faults").json()[0]
+    assert (fault["reported_by"], fault["assigned_to"]) == ("saleh", "saleh")
+
+
+def test_new_role_applies_at_once(supervisor):
+    technician = log_in_as(supervisor, "technician")
+    supervisor.patch("/users/2", json={"role": "engineer"})
+    assert technician.get("/me").json()["role"] == "engineer"
+
+
+def test_new_password_logs_the_person_out(supervisor):
+    technician = log_in_as(supervisor, "technician")
+    supervisor.patch("/users/2", json={"password": "another-password"})
+    assert technician.get("/me").status_code == 401
+    login = {"username": "technician", "password": "another-password"}
+    assert technician.post("/login", json=login).status_code == 200
+
+
+def test_deactivated_account_cannot_be_used(supervisor):
+    technician = log_in_as(supervisor, "technician")
+    login = {"username": "technician", "password": PASSWORD}
+    supervisor.patch("/users/2", json={"active": False})
+    assert technician.get("/me").status_code == 401
+    assert technician.post("/login", json=login).status_code == 403
+    supervisor.patch("/users/2", json={"active": True})
+    assert technician.post("/login", json=login).status_code == 200
+
+
+def test_account_edits_that_are_refused(supervisor):
+    engineer = log_in_as(supervisor, "engineer")
+    assert engineer.patch("/users/2", json={"role": "technician"}).status_code == 403
+    assert supervisor.patch("/users/1", json={"active": False}).status_code == 403
+    assert supervisor.patch("/users/2", json={"username": "BOSS"}).status_code == 409
+    assert supervisor.patch("/users/2", json={"role": "supervisor"}).status_code == 422
+    assert supervisor.patch("/users/99", json={"active": False}).status_code == 404
+
+
+# --- Reading a report ---
+
+@pytest.mark.parametrize("text, machine, stopped, injuries, damage", [
+    ("المكينة رقم 3 وقفت وفيه عامل انجرح", "المكينة رقم 3", True, True, None),
+    ("المكينة الثالثة تطلع صوت غريب وما فيه إصابات", "المكينة الثالثة", None, False, None),
+    ("ما فيه أضرار بس واحد انصاب", None, None, True, False),
+    ("المكبس الأول وقف وعامل انصاب بيده", "المكبس الأول", True, True, None),
+    ("Pump 7 stopped, no injuries but the pipe is damaged", "Pump 7", True, False, True),
+    ("فيه مشكلة", None, None, None, None),
+])
+def test_keyword_rules(text, machine, stopped, injuries, damage):
+    fields = extract_with_rules(text)
+    assert (fields.machine, fields.machine_stopped, fields.injuries, fields.damage) == (machine, stopped, injuries, damage)
+
+
+def test_rules_on_an_english_report():
+    fields = extract_with_rules("The laser cutter in the first location has injured one of the technicians, "
+                                "Tariq; it's stopped for now, and there is no property damage")
+    assert fields.machine == "laser cutter"
+    assert fields.location == "first location"
+    assert "Tariq" in fields.injury_details
+    assert (fields.machine_stopped, fields.injuries, fields.damage) == (True, True, False)
+
+
+def test_rules_on_an_arabic_report():
+    fields = extract_with_rules("الماكينه الثالثه في المصنع رقم 33 وقفت عن الشغل ما في اصابة ولا في اي ضرر بالممتلكات")
+    assert fields.machine == "الماكينه الثالثه"
+    assert fields.location == "المصنع رقم 33"
+    assert (fields.machine_stopped, fields.injuries, fields.damage) == (True, False, False)
+
+
+@pytest.mark.parametrize("text, machine, location", [
+    ("Pump 7 is leaking in hall B", "Pump 7", "hall B"),
+    ("The machine is making a strange noise", "machine", None),
+    ("مكينة الليزر في الورشة الثانية تحمى", "مكينة الليزر", "الورشة الثانية"),
+    ("الرافعة في المستودع رقم 2 ما تشتغل", "الرافعة", "المستودع رقم 2"),
+    ("المخرطة في المصنع رقم ثلاثه طلع منها صوت غريب", "المخرطة", "المصنع رقم ثلاثه"),
+    ("Pump seven stopped near line three", "Pump seven", "line three"),
+    ("المكينة اليوم تطلع صوت", None, None),
+])
+def test_machine_and_location(text, machine, location):
+    fields = extract_with_rules(text)
+    assert (fields.machine, fields.location) == (machine, location)
+
+
+def test_extract_uses_rules_without_a_key(supervisor):
+    response = supervisor.post("/extract", json={"text": "Pump 7 stopped"}).json()
+    assert response["source"] == "rules"
+    assert response["fields"]["priority"] == "urgent"
+
+
+def test_extract_falls_back_when_ai_fails(supervisor, monkeypatch):
+    def broken(text):
+        raise RuntimeError("no network")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-real-key")
+    monkeypatch.setattr("extract.extract_with_ai", broken)
+    assert supervisor.post("/extract", json={"text": "Pump 7 stopped"}).json()["source"] == "rules"
+
+
+# --- MCP server ---
+
+@pytest.fixture
+def claude(supervisor, monkeypatch):
+    opened = []
+    monkeypatch.setattr(mcp_server, "api", TestClient(app))
+    monkeypatch.setattr(mcp_server, "pending", {})
+    monkeypatch.setattr(mcp_server.webbrowser, "open", opened.append)
+    return opened
+
+
+def allow_latest(person):
+    return person.post("/connect/allow", json={"code": mcp_server.pending["code"]})
+
+
+def test_claude_acts_as_the_person_who_allowed_it(supervisor, claude):
+    engineer = log_in_as(supervisor, "engineer")
+    with pytest.raises(ToolError, match="press Allow"):
+        mcp_server.who_is_connected()
+    assert mcp_server.pending["code"] in claude[0]
+    assert allow_latest(engineer).status_code == 200
+
+    fault = mcp_server.report_fault("Pump 7", "Oil leak", "low", False, injuries=True, damage=False)
+    assert (fault["reported_by"], fault["priority"]) == ("engineer", "urgent")
+    assert mcp_server.update_fault_status(1, "in_progress")["assigned_to"] == "engineer"
+
+
+def test_claude_loses_access_when_the_account_is_deactivated(supervisor, claude):
+    technician = log_in_as(supervisor, "technician")
+    with pytest.raises(ToolError):
+        mcp_server.who_is_connected()
+    allow_latest(technician)
+    assert mcp_server.who_is_connected()["username"] == "technician"
+    supervisor.patch("/users/2", json={"active": False})
+    with pytest.raises(ToolError, match="press Allow"):
+        mcp_server.list_faults()
+
+
+def test_claude_can_switch_to_another_person(supervisor, claude):
+    for role in ["engineer", "technician"]:
+        person = log_in_as(supervisor, role)
+        with pytest.raises(ToolError):
+            mcp_server.who_is_connected()
+        allow_latest(person)
+        assert mcp_server.who_is_connected()["username"] == role
+        mcp_server.disconnect()
+
+
+def test_waiting_does_not_open_a_second_page(supervisor, claude):
+    for _ in range(2):
+        with pytest.raises(ToolError, match="press Allow"):
+            mcp_server.list_faults()
+    assert len(claude) == 1
+
+
+def test_allow_needs_login_and_works_once(supervisor):
+    visitor = TestClient(app)
+    request = visitor.post("/connect/start").json()
+    code = {"code": request["code"]}
+    assert visitor.post("/connect/allow", json=code).status_code == 401
+    assert supervisor.post("/connect/allow", json=code).status_code == 200
+    assert supervisor.post("/connect/allow", json=code).status_code == 404
+
+    secret = {"secret": request["secret"]}
+    assert TestClient(app).post("/connect/finish", json=secret).status_code == 200
+    assert TestClient(app).post("/connect/finish", json=secret).status_code == 404
+
+
+def test_expired_request_is_rejected(supervisor, monkeypatch):
+    monkeypatch.setattr("auth.CONNECT_SECONDS", -1)
+    code = supervisor.post("/connect/start").json()["code"]
+    assert supervisor.post("/connect/allow", json={"code": code}).status_code == 404
+
+
+def test_claude_can_join_or_separate_a_duplicate(supervisor, claude):
+    with pytest.raises(ToolError):
+        mcp_server.who_is_connected()
+    allow_latest(supervisor)
+    report = dict(machine="Pump 7", description="Oil leak", priority="low",
+                  machine_stopped=False, injuries=False, damage=False)
+    mcp_server.report_fault(**report)
+    with pytest.raises(ToolError, match="already be reported"):
+        mcp_server.report_fault(**report)
+    assert mcp_server.report_fault(**report, same_as=1)["id"] == 1
+    assert mcp_server.report_fault(**report, is_new=True)["id"] == 2

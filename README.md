@@ -1,1 +1,108 @@
-# sanad
+<img src="logo.svg" alt="Sanad logo" width="160">
+
+# Sanad (سند): Maintenance Work Orders
+
+*Sanad* is Arabic for a support you can rely on, and also for a written record. The logo is the word سند drawn as a spanner, with a nut for the dot, above a safety stripe. The D of SANAD is a nut too.
+
+A web app for reporting machine faults in a factory and tracking each repair. A worker can write or say what happened in Arabic or English, and the app fills in the form for them to check.
+
+![Dashboard](dashboard.png)
+
+## Requirements
+
+- Everyone logs in. What they can do depends on their role.
+- A report covers the machine, location, fault, priority, whether the machine stopped, injuries and property damage.
+- The form can be filled by hand, from written text or by speech.
+- The person always checks the form before sending. The app never guesses about injuries.
+- A fault with injuries is always urgent, and nobody can lower its priority.
+- If the machine already has an open fault, the app shows it and asks if it is the same one. Joining a report never removes an injury or lowers the priority.
+- A fault moves only from `new` to `in_progress` to `done`.
+
+| | Technician | Engineer | Supervisor |
+|---|---|---|---|
+| Report a fault | Yes | Yes | Yes |
+| Start and finish repairs | Yes | Yes | Yes |
+| Change priority | No | Yes | Yes |
+| Add accounts, and edit or deactivate them | No | No | Yes |
+
+## Design
+
+```mermaid
+flowchart LR
+    A[Dashboard<br>HTML + JavaScript] -->|HTTP / JSON| B[API<br>FastAPI]
+    B --> C[(SQLite)]
+    G[Claude Desktop] -->|MCP| H[mcp_server.py] -->|HTTP, as the person who allowed it| B
+    B --> D{API key set?}
+    D -->|Yes| E[Claude API]
+    D -->|No, or the call fails| F[Keyword rules]
+```
+
+| File | Purpose |
+|---|---|
+| `main.py` | Fault API and pages |
+| `auth.py` | Accounts, sessions and roles |
+| `extract.py` | Turns a written report into form fields |
+| `mcp_server.py` | Lets Claude Desktop report and track faults |
+| `duplicates.py` | Finds open faults that may be the same |
+| `db.py` | Database tables |
+| `index.html`, `login.html`, `connect.html`, `logo.svg`, `icon.svg` | Pages, logo and browser tab icon |
+| `test_main.py` | Tests |
+
+Passwords are stored as salted scrypt hashes. The session cookie is HttpOnly and SameSite=Strict.
+
+## Run (Windows)
+
+```
+py -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn main:app --reload
+```
+
+Open http://127.0.0.1:8000. The first account you create is the supervisor.
+
+To use AI for reading reports, set a [Claude API](https://platform.claude.com) key before starting the server. Never put the key in a file you upload.
+
+```
+set ANTHROPIC_API_KEY=your-key
+```
+
+## Use it from Claude Desktop (MCP)
+
+Claude can report faults, list them and update repairs. The web app must be running.
+
+Each person uses their own account. The first time Claude needs access, a page opens in the browser. The person logs in, checks the code and presses Allow. Claude never sees the password and gets the same role as that person. The connection lasts up to 8 hours, or until they ask Claude to disconnect or close Claude Desktop.
+
+In Claude Desktop, open Settings > Developer > Edit Config and add this, with your own path:
+
+```json
+{
+  "mcpServers": {
+    "maintenance": {
+      "command": "C:\\path\\to\\maintenance\\.venv\\Scripts\\python.exe",
+      "args": ["C:\\path\\to\\maintenance\\mcp_server.py"]
+    }
+  }
+}
+```
+
+Then quit Claude Desktop completely and open it again.
+
+## Tests
+
+```
+pytest -v
+```
+
+The tests cover the fault rules, duplicate reports, login, role permissions, account changes, the keyword rules, the MCP tools and the fallback when the AI call fails. They use a temporary database and never call the real AI.
+
+## Limitations
+
+- This is a prototype. It has not been used in a real factory.
+- Speech works in Chrome and Edge, and the browser may send the audio to its own speech service.
+- With an API key set, or through Claude Desktop, the report text is sent to Anthropic. A site with confidential data would need a local model.
+- A report cannot be edited after it is sent, so an injury reported by mistake cannot be corrected. A real system would need this, with a record of who changed what.
+- Supervisor accounts cannot be edited in the app, so a supervisor cannot change their own password.
+- The dashboard finds duplicates by machine name and location, so it misses the same machine written in Arabic and in English. Claude is told to check for this.
+- The app does not record who changed a priority or status, or when. An audit log would be the next feature.
+- There is no limit on login attempts and no HTTPS, so it should only run on your own computer.

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect Claude - Sanad</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;background:#1f3342;color:#14212b;font:20px/1.5 "Segoe UI",Tahoma,sans-serif}
+main{width:min(420px,100%);background:#fff;border-radius:6px;overflow:hidden;text-align:center}
+main::before{content:"";display:block;height:14px;background:repeating-linear-gradient(45deg,#f2b705 0 14px,#14212b 14px 28px)}
+form{padding:24px;display:grid;gap:14px}
+h1{margin:0;font-size:28px}
+p{margin:0;font-size:17px;color:#3f4f5b}
+label{display:grid;gap:4px;font-weight:600;font-size:17px}
+input,button{font:inherit;padding:10px;border-radius:4px;text-align:center}
+input{border:1px solid #8a99a5}
+button{border:0;background:#f2b705;font-weight:700;cursor:pointer}
+:focus-visible{outline:3px solid #4aa3df;outline-offset:2px}
+#error{color:#b3261e;font-weight:600}
+#code{font-size:36px;font-weight:700;letter-spacing:6px;color:#14212b}
+.plain{background:#dfe4e8}
+[hidden]{display:none!important}
+form img{margin:auto}
+</style>
+</head>
+<body>
+<main><form id="form">
+  <img src="/logo.svg" alt="Sanad" width="104" height="104">
+  <h1 id="title">Connect Claude</h1>
+  <div id="ask">
+    <p>Claude will report faults and update repairs as</p>
+    <h1 id="who"></h1>
+    <p>Allow only if you asked for this and Claude shows the same code:</p>
+    <p id="code"></p>
+  </div>
+  <p id="error" role="alert"></p>
+  <button id="allow">Allow</button>
+  <button type="button" class="plain" id="switch">Use another account</button>
+</form></main>
+<script>
+const $ = id => document.getElementById(id);
+const code = new URLSearchParams(location.search).get("code") || "";
+const toLogin = () => location.href = "/login?next=" + encodeURIComponent("/connect?code=" + encodeURIComponent(code));
+
+$("code").textContent = code;
+fetch("/me").then(async (res) => {
+  if (!res.ok) return toLogin();
+  const me = await res.json();
+  $("who").textContent = `${me.username} (${me.role})`;
+});
+
+$("form").onsubmit = async (e) => {
+  e.preventDefault();
+  const res = await fetch("/connect/allow", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({code})});
+  if (res.status === 401) return toLogin();
+  if (!res.ok) { $("error").textContent = (await res.json()).detail; return; }
+  $("title").textContent = "Connected";
+  $("ask").hidden = $("allow").hidden = $("switch").hidden = true;
+  $("error").textContent = "";
+  document.querySelector("#title").insertAdjacentHTML("afterend", "<p>Go back to Claude and tell it to continue.</p>");
+};
+$("switch").onclick = async () => { await fetch("/logout", {method: "POST"}); toLogin(); };
+</script>
+</body>
+</html>

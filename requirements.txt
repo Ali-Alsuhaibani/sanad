@@ -1,0 +1,6 @@
+fastapi
+uvicorn
+anthropic
+mcp>=2
+httpx
+pytest
