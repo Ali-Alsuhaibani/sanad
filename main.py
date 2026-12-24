@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 import auth
+import sensors
 from auth import current_user, require_role
 from db import create_tables, get_db
 from duplicates import find_similar
@@ -29,11 +30,13 @@ SELECT_FAULTS = """
 @asynccontextmanager
 async def lifespan(app):
     create_tables()
+    sensors.create_key()
     yield
 
 
 app = FastAPI(title="Sanad", lifespan=lifespan)
 app.include_router(auth.router)
+app.include_router(sensors.router)
 
 
 class Report(BaseModel):

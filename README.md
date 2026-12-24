@@ -16,6 +16,7 @@ A web app for reporting machine faults in a factory and tracking each repair. A 
 - The person always checks the form before sending. The app never guesses about injuries.
 - A fault with injuries is always urgent, and nobody can lower its priority.
 - If the machine already has an open fault, the app shows it and asks if it is the same one. Joining a report never removes an injury or lowers the priority.
+- If a sensor stays over its limit for three readings in a row, the app opens a fault without a person. One high reading alone is ignored.
 - A fault moves only from `new` to `in_progress` to `done`.
 
 | | Technician | Engineer | Supervisor |
@@ -30,6 +31,7 @@ A web app for reporting machine faults in a factory and tracking each repair. A 
 ```mermaid
 flowchart LR
     A[Dashboard<br>HTML + JavaScript] -->|HTTP / JSON| B[API<br>FastAPI]
+    I[Sensors<br>simulated] -->|HTTP with a key| B
     B --> C[(SQLite)]
     G[Claude Desktop] -->|MCP| H[mcp_server.py] -->|HTTP, as the person who allowed it| B
     B --> D{API key set?}
@@ -42,6 +44,8 @@ flowchart LR
 | `main.py` | Fault API and pages |
 | `auth.py` | Accounts, sessions and roles |
 | `extract.py` | Turns a written report into form fields |
+| `sensors.py` | Receives readings and opens faults from them |
+| `simulator.py` | Pretends to be the sensors on three machines |
 | `mcp_server.py` | Lets Claude Desktop report and track faults |
 | `duplicates.py` | Finds open faults that may be the same |
 | `db.py` | Database tables |
@@ -66,6 +70,21 @@ To use AI for reading reports, set a [Claude API](https://platform.claude.com) k
 ```
 set ANTHROPIC_API_KEY=your-key
 ```
+
+## Try the sensors
+
+With the app running, open a second terminal and run:
+
+```
+.venv\Scripts\activate
+python simulator.py
+```
+
+Pump 7 slowly overheats, and after about 20 seconds the app opens a fault for it. Lathe 2 has one short jump in vibration, which is ignored.
+
+![Live sensors and the fault they opened](sensors.png)
+
+A real device can send the same request: `POST /readings` with the machine, location, temperature and vibration, and the key from `sensor_key.txt` in the `X-Sensor-Key` header. The app makes that file when it first starts. Do not share it.
 
 ## Use it from Claude Desktop (MCP)
 
@@ -94,11 +113,13 @@ Then quit Claude Desktop completely and open it again.
 pytest -v
 ```
 
-The tests cover the fault rules, duplicate reports, login, role permissions, account changes, the keyword rules, the MCP tools and the fallback when the AI call fails. They use a temporary database and never call the real AI.
+The tests cover the fault rules, sensor alarms, duplicate reports, login, role permissions, account changes, the keyword rules, the MCP tools and the fallback when the AI call fails. They use a temporary database and never call the real AI.
 
 ## Limitations
 
 - This is a prototype. It has not been used in a real factory.
+- The sensors are simulated, and the limits are examples. Real limits come from the manual of each machine.
+- A sensor cannot tell if someone is hurt, so its reports show injuries as not known until a person adds to them.
 - Speech works in Chrome and Edge, and the browser may send the audio to its own speech service.
 - With an API key set, or through Claude Desktop, the report text is sent to Anthropic. A site with confidential data would need a local model.
 - A report cannot be edited after it is sent, so an injury reported by mistake cannot be corrected. A real system would need this, with a record of who changed what.

@@ -57,6 +57,13 @@ article select{width:auto;padding:4px 10px;font-size:17px}
 .tags{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
 .tag{border-radius:4px;padding:2px 12px;font-size:17px;font-weight:700;color:#fff;background:#55636e}
 .tag.urgent,.tag.alarm{background:#b3261e}.tag.high{background:#a84300}.tag.medium{background:#2b6286}
+#machines{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.machine{border:1px solid var(--line);border-radius:4px;padding:12px;display:grid;gap:4px;overflow-wrap:anywhere}
+.machine b{font-size:22px}
+.machine small{font-size:17px;color:var(--soft)}
+.values{display:flex;justify-content:center;gap:24px;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.values .high{color:#a84300;background:none}.values .urgent{color:#b3261e;background:none}
+.machine.lost .values{color:var(--soft)}
 #team{margin:0 0 40px}
 #users{display:grid;gap:12px}
 dialog{border:0;border-radius:6px;padding:24px;width:min(560px,calc(100% - 32px));max-height:85vh;overflow:auto;color:var(--ink)}
@@ -114,6 +121,10 @@ dialog .plain,.outline{border:1px solid var(--line)}
     </form>
   </section>
 </div>
+<div class="wrap"><section class="panel" id="sensors" hidden>
+  <h2>Live sensors</h2>
+  <div id="machines"></div>
+</section></div>
 <main class="wrap" id="board"></main>
 <div class="wrap">
   <section class="panel" id="team" hidden>
@@ -181,10 +192,31 @@ function timeAgo(utc) {
   return Math.floor(minutes / 1440) + " d ago";
 }
 
+// --- Sensors ---
+async function loadSensors() {
+  const machines = await api("/sensors");
+  if (!machines) return;
+  $("sensors").hidden = !machines.length;
+  $("machines").replaceChildren();
+  for (const m of machines) {
+    const lost = m.age > 15;
+    const box = el("div", "", $("machines"), "machine" + (lost ? " lost" : ""));
+    el("b", m.machine, box).dir = "auto";
+    if (m.location) el("small", m.location, box).dir = "auto";
+    const values = el("div", "", box, "values");
+    el("span", m.temperature.toFixed(1) + " °C", values, !lost && m.levels.temperature || "");
+    el("span", m.vibration.toFixed(1) + " mm/s", values, !lost && m.levels.vibration || "");
+    const over = m.levels.temperature || m.levels.vibration;
+    el("small", lost ? "No signal, last reading " + timeAgo(m.created_at).toLowerCase() : over ? "Over the limit" : "Normal", box);
+  }
+}
+
 // --- Board ---
+let shown = "";
 async function load() {
   const faults = await api("/faults");
   if (!faults) return;
+  shown = JSON.stringify(faults);
   const board = $("board");
   board.replaceChildren();
   for (const [status, title] of Object.entries(lanes)) {
@@ -203,6 +235,7 @@ function drawCard(f, lane) {
   el("span", priorities[f.priority], tags, "tag " + f.priority);
   if (f.injuries) el("span", "Injury", tags, "tag alarm");
   if (f.damage) el("span", "Damage", tags, "tag");
+  if (f.sensor) el("span", "Sensor", tags, "tag");
   if (f.machine_stopped) el("span", "Stopped", tags, "tag");
   el("b", f.machine, card).dir = "auto";
   el("p", f.description, card).dir = "auto";
@@ -210,6 +243,7 @@ function drawCard(f, lane) {
   if (f.injury_details) el("small", "Injury: " + f.injury_details, card);
   if (f.damage_details) el("small", "Damage: " + f.damage_details, card);
   el("small", `Order #${f.id}, reported by ${f.reported_by}, ${timeAgo(f.created_at).toLowerCase()}`, card);
+  if (f.sensor && !f.also_reported_by && f.status !== "done") el("small", "Opened by a sensor. Check that nobody is hurt.", card);
   if (f.also_reported_by) el("small", "Also reported by " + f.also_reported_by.replaceAll(",", ", "), card);
   if (f.assigned_to) el("small", "Repair by: " + f.assigned_to, card);
 
@@ -235,7 +269,9 @@ function drawCard(f, lane) {
 async function showDetailsOf(id) {
   const f = await api("/faults/" + id);
   if (!f) return;
-  const yesNo = value => value ? "Yes" : "No";
+  // A sensor cannot see people or damage, so its "no" means "not known"
+  const unknown = f.sensor && !f.joined_reports.length;
+  const yesNo = value => value ? "Yes" : unknown ? "Not known, opened by a sensor" : "No";
   const time = utc => new Date(utc.replace(" ", "T") + "Z").toLocaleString("en-GB", {dateStyle: "medium", timeStyle: "short"});
   const facts = {
     "Machine": f.machine,
@@ -268,6 +304,19 @@ async function showDetailsOf(id) {
   $("details").showModal();
 }
 $("closeDetails").onclick = () => $("details").close();
+
+// New reports appear without refreshing. Redraw only if something changed,
+// so an open list or a focused button is not lost.
+async function refresh() {
+  try {
+    await loadSensors();
+    const faults = await api("/faults");
+    if (faults && JSON.stringify(faults) !== shown) await load();
+  } catch {
+    // The app is not reachable for now. Try again on the next round.
+  }
+  setTimeout(refresh, 3000);
+}
 
 // --- Form ---
 function showDetails() {
@@ -422,7 +471,8 @@ $("logout").onclick = async () => { await api("/logout", "POST"); location.href 
   if (!me) return;
   $("name").textContent = `${me.username} (${me.role})`;
   if (me.role === "supervisor") { $("team").hidden = false; loadUsers(); }
-  load();
+  await load();
+  refresh();
 })();
 </script>
 </body>

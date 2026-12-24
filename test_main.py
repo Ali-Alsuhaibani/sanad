@@ -185,6 +185,81 @@ def test_only_supervisor_adds_accounts(supervisor):
     assert response.status_code == 403
 
 
+# --- Sensors ---
+
+def send(client, *temperatures, vibration=3, machine="Pump 7", key=None):
+    headers = {"X-Sensor-Key": key or open("sensor_key.txt").read()}
+    for temperature in temperatures:
+        response = client.post("/readings", headers=headers, json={
+            "machine": machine, "location": "Hall B", "temperature": temperature, "vibration": vibration})
+    return response
+
+
+def test_three_high_readings_open_one_fault(supervisor):
+    send(supervisor, 82, 84)
+    assert supervisor.get("/faults").json() == []
+    send(supervisor, 86, 87, 88)
+    faults = supervisor.get("/faults").json()
+    assert len(faults) == 1
+    assert (faults[0]["reported_by"], faults[0]["sensor"], faults[0]["priority"]) == ("Sensor", "temperature", "high")
+    assert "82, 84, 86" in faults[0]["description"]
+
+
+def test_one_jump_is_ignored(supervisor):
+    send(supervisor, 60, 90, 60, 90, 90, 60)
+    assert supervisor.get("/faults").json() == []
+
+
+def test_machines_are_not_mixed(supervisor):
+    for machine in ["Pump 7", "Pump 8", "Pump 9"]:
+        send(supervisor, 90, machine=machine)
+    assert supervisor.get("/faults").json() == []
+
+
+def test_sensor_fault_becomes_urgent_when_it_gets_worse(supervisor):
+    send(supervisor, 85, 85, 85, 96, 97, 98)
+    faults = supervisor.get("/faults").json()
+    assert [f["priority"] for f in faults] == ["urgent"]
+
+
+def test_a_persons_report_does_not_hide_an_alarm(supervisor):
+    add_fault(supervisor, machine="Pump 7", location="Hall B", description="Broken light")
+    send(supervisor, 85, 85, 85)
+    assert len(supervisor.get("/faults").json()) == 2
+
+
+def test_sensor_opens_a_new_fault_if_the_problem_returns(supervisor):
+    send(supervisor, 85, 85, 85)
+    change(supervisor, 1, "in_progress")
+    change(supervisor, 1, "done")
+    send(supervisor, 50, 85, 85, 85)
+    assert len(supervisor.get("/faults").json()) == 2
+
+
+def test_vibration_has_its_own_fault(supervisor):
+    send(supervisor, 85, 85, 85, vibration=12)
+    assert {f["sensor"] for f in supervisor.get("/faults").json()} == {"temperature", "vibration"}
+
+
+def test_readings_need_the_sensor_key(supervisor):
+    assert send(supervisor, 85, key="wrong").status_code == 401
+    assert supervisor.post("/readings", json={"machine": "x", "temperature": 1, "vibration": 1}).status_code == 401
+    assert TestClient(app).get("/sensors").status_code == 401
+
+
+def test_latest_reading_of_each_machine(supervisor):
+    send(supervisor, 60, 96)
+    send(supervisor, 55, machine="Lathe 2")
+    rows = supervisor.get("/sensors").json()
+    assert [(r["machine"], r["temperature"], r["levels"]["temperature"]) for r in rows] == [
+        ("Lathe 2", 55, None), ("Pump 7", 96, "urgent")]
+
+
+def test_nobody_can_be_called_sensor(supervisor):
+    new = {"username": "Sensor", "password": PASSWORD, "role": "technician"}
+    assert supervisor.post("/users", json=new).status_code == 422
+
+
 # --- Editing accounts (the supervisor is account 1, the next one is 2) ---
 
 def test_rename_keeps_the_persons_reports(supervisor):

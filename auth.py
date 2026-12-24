@@ -3,10 +3,10 @@ import hashlib
 import hmac
 import secrets
 import time
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from db import get_db
 
@@ -17,8 +17,17 @@ CONNECT_SECONDS = 5 * 60
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I/L
 
 
+def not_reserved(name):
+    if name.strip().lower() == "sensor":
+        raise ValueError("This name is reserved for sensor reports")
+    return name
+
+
+Username = Annotated[str, Field(min_length=1, max_length=50), AfterValidator(not_reserved)]
+
+
 class Login(BaseModel):
-    username: str = Field(min_length=1, max_length=50)
+    username: Username
     password: str = Field(min_length=8, max_length=200)
 
 
@@ -28,7 +37,7 @@ class NewUser(Login):
 
 class UserUpdate(BaseModel):
     # Only the fields that are sent are changed
-    username: str | None = Field(None, min_length=1, max_length=50)
+    username: Username | None = None
     password: str | None = Field(None, min_length=8, max_length=200)
     role: Literal["technician", "engineer"] | None = None
     active: bool | None = None

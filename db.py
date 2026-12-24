@@ -13,6 +13,12 @@ def get_db():
         db.close()
 
 
+def add_missing_column(db, table, column, definition):
+    """Upgrade a database that was made by an older version of the app."""
+    if column not in [row["name"] for row in db.execute(f"PRAGMA table_info({table})")]:
+        db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
 def create_tables():
     with get_db() as db:
         db.execute("""
@@ -24,10 +30,7 @@ def create_tables():
                 active INTEGER NOT NULL DEFAULT 1
             )
         """)
-        # Databases made before accounts could be deactivated lack this column
-        columns = [row["name"] for row in db.execute("PRAGMA table_info(users)")]
-        if "active" not in columns:
-            db.execute("ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1")
+        add_missing_column(db, "users", "active", "INTEGER NOT NULL DEFAULT 1")
         db.execute("""
             CREATE TABLE IF NOT EXISTS sessions (
                 token TEXT PRIMARY KEY,
@@ -62,6 +65,19 @@ def create_tables():
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        # "temperature" or "vibration" when a sensor opened the fault, empty when a person did
+        add_missing_column(db, "faults", "sensor", "TEXT")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS readings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                machine TEXT NOT NULL,
+                location TEXT NOT NULL,
+                temperature REAL NOT NULL,
+                vibration REAL NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        db.execute("CREATE INDEX IF NOT EXISTS readings_by_machine ON readings (machine, location, id)")
         # Other people who reported a fault that was already open
         db.execute("""
             CREATE TABLE IF NOT EXISTS confirmations (
