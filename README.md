@@ -17,6 +17,7 @@ A web app for reporting machine faults in a factory and tracking each repair. A 
 - A fault with injuries is always urgent, and nobody can lower its priority.
 - If the machine already has an open fault, the app shows it and asks if it is the same one. Joining a report never removes an injury or lowers the priority.
 - If a sensor stays over its limit for three readings in a row, the app opens a fault without a person. One high reading alone is ignored.
+- The dashboard shows every machine that has a sensor or a report, with its state. The ones that need someone come first.
 - A fault moves only from `new` to `in_progress` to `done`.
 
 | | Technician | Engineer | Supervisor |
@@ -45,6 +46,7 @@ flowchart LR
 | `auth.py` | Accounts, sessions and roles |
 | `extract.py` | Turns a written report into form fields |
 | `sensors.py` | Receives readings and opens faults from them |
+| `machines.py` | Works out the state of each machine |
 | `simulator.py` | Pretends to be the sensors on three machines |
 | `mcp_server.py` | Lets Claude Desktop report and track faults |
 | `duplicates.py` | Finds open faults that may be the same |
@@ -82,7 +84,7 @@ python simulator.py
 
 Pump 7 slowly overheats, and after about 20 seconds the app opens a fault for it. Lathe 2 has one short jump in vibration, which is ignored.
 
-![Live sensors and the fault they opened](sensors.png)
+![Machines, their sensors and the fault they opened](sensors.png)
 
 A real device can send the same request: `POST /readings` with the machine, location, temperature and vibration, and the key from `sensor_key.txt` in the `X-Sensor-Key` header. The app makes that file when it first starts. Do not share it.
 
@@ -113,11 +115,12 @@ Then quit Claude Desktop completely and open it again.
 pytest -v
 ```
 
-The tests cover the fault rules, sensor alarms, duplicate reports, login, role permissions, account changes, the keyword rules, the MCP tools and the fallback when the AI call fails. They use a temporary database and never call the real AI.
+The tests cover the fault rules, sensor alarms, machine states, duplicate reports, login, role permissions, account changes, the keyword rules, the MCP tools and the fallback when the AI call fails. They use a temporary database and never call the real AI.
 
 ## Limitations
 
 - This is a prototype. It has not been used in a real factory.
+- A machine is recognised by its name and location, so the same machine written in Arabic and in English appears twice.
 - The sensors are simulated, and the limits are examples. Real limits come from the manual of each machine.
 - A sensor cannot tell if someone is hurt, so its reports show injuries as not known until a person adds to them.
 - Speech works in Chrome and Edge, and the browser may send the audio to its own speech service.

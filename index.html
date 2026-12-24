@@ -58,12 +58,15 @@ article select{width:auto;padding:4px 10px;font-size:17px}
 .tag{border-radius:4px;padding:2px 12px;font-size:17px;font-weight:700;color:#fff;background:#55636e}
 .tag.urgent,.tag.alarm{background:#b3261e}.tag.high{background:#a84300}.tag.medium{background:#2b6286}
 #machines{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
-.machine{border:1px solid var(--line);border-radius:4px;padding:12px;display:grid;gap:4px;overflow-wrap:anywhere}
+.machine{--s:#55636e;border:1px solid var(--line);border-top:8px solid var(--s);border-radius:4px;padding:12px;display:grid;gap:6px;align-content:start;overflow-wrap:anywhere}
+.machine .state{font-weight:700;color:var(--s)}
+.machine .tags button{padding:4px 12px;font-size:17px}
+.stopped,.over_limit{--s:#b3261e}.needs_repair{--s:#a84300}.under_repair{--s:#8a6100}.normal{--s:#2e7d55}
 .machine b{font-size:22px}
 .machine small{font-size:17px;color:var(--soft)}
 .values{display:flex;justify-content:center;gap:24px;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
 .values .high{color:#a84300;background:none}.values .urgent{color:#b3261e;background:none}
-.machine.lost .values{color:var(--soft)}
+.values.lost{color:var(--soft)}
 #team{margin:0 0 40px}
 #users{display:grid;gap:12px}
 dialog{border:0;border-radius:6px;padding:24px;width:min(560px,calc(100% - 32px));max-height:85vh;overflow:auto;color:var(--ink)}
@@ -121,8 +124,8 @@ dialog .plain,.outline{border:1px solid var(--line)}
     </form>
   </section>
 </div>
-<div class="wrap"><section class="panel" id="sensors" hidden>
-  <h2>Live sensors</h2>
+<div class="wrap"><section class="panel" id="machinesPanel" hidden>
+  <h2>Machines</h2>
   <div id="machines"></div>
 </section></div>
 <main class="wrap" id="board"></main>
@@ -192,22 +195,39 @@ function timeAgo(utc) {
   return Math.floor(minutes / 1440) + " d ago";
 }
 
-// --- Sensors ---
-async function loadSensors() {
-  const machines = await api("/sensors");
+// --- Machines ---
+const states = {
+  stopped: "Stopped", needs_repair: "Needs repair", over_limit: "Over the limit", under_repair: "Under repair",
+  no_signal: "No signal", normal: "Normal", no_open_faults: "No open faults",
+};
+
+async function loadMachines() {
+  const machines = await api("/machines");
   if (!machines) return;
-  $("sensors").hidden = !machines.length;
+  const focused = $("machines").contains(document.activeElement) && document.activeElement.dataset.order;
+  $("machinesPanel").hidden = !machines.length;
   $("machines").replaceChildren();
   for (const m of machines) {
-    const lost = m.age > 15;
-    const box = el("div", "", $("machines"), "machine" + (lost ? " lost" : ""));
+    const box = el("div", "", $("machines"), "machine " + m.state);
     el("b", m.machine, box).dir = "auto";
     if (m.location) el("small", m.location, box).dir = "auto";
-    const values = el("div", "", box, "values");
-    el("span", m.temperature.toFixed(1) + " °C", values, !lost && m.levels.temperature || "");
-    el("span", m.vibration.toFixed(1) + " mm/s", values, !lost && m.levels.vibration || "");
-    const over = m.levels.temperature || m.levels.vibration;
-    el("small", lost ? "No signal, last reading " + timeAgo(m.created_at).toLowerCase() : over ? "Over the limit" : "Normal", box);
+    const text = m.state === "under_repair" && m.machine_stopped ? "Stopped, under repair" : states[m.state];
+    el("span", text, box, "state");
+    if (m.reading) {
+      const values = el("div", "", box, "values" + (m.reading.lost ? " lost" : ""));
+      const levels = m.reading.lost ? {} : m.reading.levels;
+      el("span", m.reading.temperature.toFixed(1) + " °C", values, levels.temperature || "");
+      el("span", m.reading.vibration.toFixed(1) + " mm/s", values, levels.vibration || "");
+      if (m.reading.lost && m.state !== "no_signal") el("small", "Sensor has no signal", box);
+    }
+    if (!m.open_orders.length) continue;
+    const orders = el("div", "", box, "tags");
+    for (const id of m.open_orders) {
+      const button = el("button", "Order #" + id, orders, "plain outline");
+      button.dataset.order = id;
+      button.onclick = () => showDetailsOf(id);
+      if (focused === String(id)) button.focus({preventScroll: true});
+    }
   }
 }
 
@@ -217,6 +237,7 @@ async function load() {
   const faults = await api("/faults");
   if (!faults) return;
   shown = JSON.stringify(faults);
+  loadMachines();
   const board = $("board");
   board.replaceChildren();
   for (const [status, title] of Object.entries(lanes)) {
@@ -309,7 +330,7 @@ $("closeDetails").onclick = () => $("details").close();
 // so an open list or a focused button is not lost.
 async function refresh() {
   try {
-    await loadSensors();
+    await loadMachines();
     const faults = await api("/faults");
     if (faults && JSON.stringify(faults) !== shown) await load();
   } catch {

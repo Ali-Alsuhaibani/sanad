@@ -63,6 +63,8 @@ def extract_with_ai(text):
 # --- Keyword rules ---
 
 NOT = r"\bو?(?:ما|مافي|مافيه|بدون|لا|محد|no|not|without|nobody|none|didn't|isn't)\s+(?:\w+\s+){0,2}"
+# "no injuries or damage": the "no" covers both sides of the "or"
+OR = r"(?:\w+\s+(?:او|or|nor)\s+(?:(?:اي|any)\s+)?){0,2}"
 INJURY = r"\w*(?:اصاب|انصاب|مصاب|جرح|مجروح|injur|hurt|wound|bleed)\w*"
 DAMAGE = r"\w*(?:ضرر|اضرار|تلف|انكسر|تكسر|damage|broke(?!n? down))\w*"
 STOPPED = r"\bو?(?:وقف|توقف|واقف|stopped)\w*"
@@ -120,7 +122,7 @@ def mentioned(word, text):
     """True if the word appears, False if it only appears negated, None if absent."""
     answer = None
     for part in re.split(r"[.,،؛;\n]|\bبس\b|\bلكن\b|\bbut\b", text):
-        if re.search(word, re.sub(NOT + word, "", part)):
+        if re.search(word, re.sub(NOT + OR + word, "", part)):
             return True
         if re.search(word, part):
             answer = False

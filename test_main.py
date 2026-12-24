@@ -244,20 +244,58 @@ def test_vibration_has_its_own_fault(supervisor):
 def test_readings_need_the_sensor_key(supervisor):
     assert send(supervisor, 85, key="wrong").status_code == 401
     assert supervisor.post("/readings", json={"machine": "x", "temperature": 1, "vibration": 1}).status_code == 401
-    assert TestClient(app).get("/sensors").status_code == 401
-
-
-def test_latest_reading_of_each_machine(supervisor):
-    send(supervisor, 60, 96)
-    send(supervisor, 55, machine="Lathe 2")
-    rows = supervisor.get("/sensors").json()
-    assert [(r["machine"], r["temperature"], r["levels"]["temperature"]) for r in rows] == [
-        ("Lathe 2", 55, None), ("Pump 7", 96, "urgent")]
+    assert TestClient(app).get("/machines").status_code == 401
 
 
 def test_nobody_can_be_called_sensor(supervisor):
     new = {"username": "Sensor", "password": PASSWORD, "role": "technician"}
     assert supervisor.post("/users", json=new).status_code == 422
+
+
+# --- Machines ---
+
+def machine_states(client):
+    return {row["machine"]: row["state"] for row in client.get("/machines").json()}
+
+
+def test_machine_state_follows_the_repair(supervisor):
+    add_fault(supervisor, machine_stopped=True)
+    assert machine_states(supervisor) == {"Lathe 2": "stopped"}
+    change(supervisor, 1, "in_progress")
+    assert machine_states(supervisor) == {"Lathe 2": "under_repair"}
+    change(supervisor, 1, "done")
+    assert machine_states(supervisor) == {"Lathe 2": "no_open_faults"}
+
+
+def test_machine_state_from_its_sensor(supervisor):
+    send(supervisor, 60)
+    assert machine_states(supervisor) == {"Pump 7": "normal"}
+    send(supervisor, 85)
+    assert machine_states(supervisor) == {"Pump 7": "over_limit"}
+    send(supervisor, 85, 85)
+    assert machine_states(supervisor) == {"Pump 7": "needs_repair"}
+
+
+def test_machine_that_needs_someone_comes_first(supervisor):
+    send(supervisor, 60, machine="Compressor 1")
+    add_fault(supervisor, machine_stopped=True)
+    assert list(machine_states(supervisor)) == ["Lathe 2", "Compressor 1"]
+
+
+def test_reports_and_sensor_of_one_machine_are_joined(supervisor):
+    send(supervisor, 60)
+    add_fault(supervisor, machine="pump number 7", location="")
+    rows = supervisor.get("/machines").json()
+    assert [(r["machine"], r["location"], r["open_orders"], r["reading"]["temperature"]) for r in rows] == [
+        ("Pump 7", "Hall B", [1], 60)]
+
+
+def test_same_name_in_two_places_is_two_machines(supervisor):
+    add_fault(supervisor, location="Hall A")
+    fault = {"machine": "Lathe 2", "location": "Hall B", "description": "Leak", "injuries": False, "damage": False}
+    supervisor.post("/faults?is_new=true", json=fault)
+    supervisor.post("/faults?is_new=true", json={**fault, "location": ""})  # no way to know which one
+    assert len(supervisor.get("/machines").json()) == 3
 
 
 # --- Editing accounts (the supervisor is account 1, the next one is 2) ---
@@ -312,6 +350,12 @@ def test_account_edits_that_are_refused(supervisor):
     ("ما فيه أضرار بس واحد انصاب", None, None, True, False),
     ("المكبس الأول وقف وعامل انصاب بيده", "المكبس الأول", True, True, None),
     ("Pump 7 stopped, no injuries but the pipe is damaged", "Pump 7", True, False, True),
+    ("ماكينه الCNC اللي في المصنع رقم 5 توقفت بعد التشغيل مباشره وما فيه اي اصابات او اضرار",
+     "ماكينه الCNC", True, False, False),
+    ("ما فيه اضرار او اصابات", None, None, False, False),
+    ("Pump 7 stopped with no injuries or damage", "Pump 7", True, False, False),
+    ("no damage or smoke but Sami is injured", None, None, True, False),
+    ("ما فيه اضرار وواحد انصاب", None, None, True, False),
     ("فيه مشكلة", None, None, None, None),
 ])
 def test_keyword_rules(text, machine, stopped, injuries, damage):

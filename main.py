@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 import auth
+import machines
 import sensors
 from auth import current_user, require_role
 from db import create_tables, get_db
@@ -37,6 +38,7 @@ async def lifespan(app):
 app = FastAPI(title="Sanad", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(sensors.router)
+app.include_router(machines.router)
 
 
 class Report(BaseModel):

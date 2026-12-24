@@ -11,7 +11,6 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from auth import current_user
 from db import get_db
 
 router = APIRouter()
@@ -97,13 +96,10 @@ def check(db, reading, name, values):
     """, (reading.machine, reading.location, description, priority, name)).lastrowid
 
 
-@router.get("/sensors")
-def list_sensors(user=Depends(current_user)):
-    """The latest reading of each machine."""
-    with get_db() as db:
-        rows = db.execute("""
-            SELECT *, strftime('%s', 'now') - strftime('%s', created_at) AS age FROM readings
-            WHERE id IN (SELECT max(id) FROM readings GROUP BY machine, location)
-            ORDER BY machine, location
-        """).fetchall()
+def latest_readings(db):
+    """The latest reading of each machine, with its age in seconds."""
+    rows = db.execute("""
+        SELECT *, strftime('%s', 'now') - strftime('%s', created_at) AS age FROM readings
+        WHERE id IN (SELECT max(id) FROM readings GROUP BY machine, location)
+    """).fetchall()
     return [{**dict(row), "levels": {name: level(name, row[name]) for name in LIMITS}} for row in rows]

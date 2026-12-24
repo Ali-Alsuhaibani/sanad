@@ -13,7 +13,7 @@ NUMBERS = {
     "six": "6", "seven": "7", "eight": "8", "nine": "9", "ten": "10",
     "first": "1", "second": "2", "third": "3", "fourth": "4", "fifth": "5",
 }
-IGNORED = {"رقم", "في", "number", "no", "the", "a", "in", "at"}
+IGNORED = {"رقم", "في", "number", "no", "the", "in", "at"}
 
 
 def words(text):
