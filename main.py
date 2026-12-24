@@ -13,6 +13,7 @@ from auth import current_user, require_role
 from db import create_tables, get_db
 from duplicates import find_similar
 from extract import extract
+from history import list_changes, record
 
 HERE = Path(__file__).parent
 Priority = Literal["urgent", "high", "medium", "low"]
@@ -23,7 +24,10 @@ SELECT_FAULTS = """
         SELECT group_concat(DISTINCT username) FROM confirmations
         JOIN users ON users.id = user_id
         WHERE fault_id = faults.id AND username != reported_by
-    ) AS also_reported_by
+    ) AS also_reported_by, (
+        EXISTS (SELECT 1 FROM confirmations WHERE fault_id = faults.id)
+        OR EXISTS (SELECT 1 FROM changes WHERE fault_id = faults.id AND reason != '')
+    ) AS checked_by_person
     FROM faults
 """
 
@@ -56,6 +60,18 @@ class Fault(BaseModel):
     injury_details: str = Field("", max_length=1000)
     damage: bool
     damage_details: str = Field("", max_length=1000)
+
+
+class Correction(BaseModel):
+    machine: str = Field(min_length=1, max_length=100)
+    location: str = Field(max_length=100)
+    description: str = Field(min_length=1, max_length=3000)
+    machine_stopped: bool
+    injuries: bool
+    injury_details: str = Field(max_length=1000)
+    damage: bool
+    damage_details: str = Field(max_length=1000)
+    reason: str = Field(min_length=3, max_length=500)
 
 
 class StatusUpdate(BaseModel):
@@ -121,6 +137,7 @@ def confirm_fault(fault_id: int, report: Fault, user=Depends(current_user)):
             merged[key] = " / ".join(dict.fromkeys(part for part in parts if part))
         merged["priority"] = "urgent" if merged["injuries"] else min(
             fault["priority"], report.priority, key=PRIORITY_ORDER.index)
+        record(db, fault, merged, user["id"])
         db.execute("""
             UPDATE faults SET injuries = :injuries, damage = :damage, machine_stopped = :machine_stopped,
                 injury_details = :injury_details, damage_details = :damage_details, priority = :priority
@@ -150,7 +167,7 @@ def show_fault(fault_id: int, user=Depends(current_user)):
             JOIN users ON users.id = user_id
             WHERE fault_id = ? ORDER BY confirmations.rowid
         """, (fault_id,)).fetchall()
-        return {**fault, "joined_reports": [dict(row) for row in rows]}
+        return {**fault, "joined_reports": [dict(row) for row in rows], "changes": list_changes(db, fault_id)}
 
 
 # Allowed next status for each current status
@@ -163,6 +180,7 @@ def update_status(fault_id: int, update: StatusUpdate, user=Depends(current_user
         fault = find_fault(db, fault_id)
         if NEXT_STATUS.get(fault["status"]) != update.status:
             raise HTTPException(400, f"Cannot change {fault['status']} to {update.status}")
+        record(db, fault, {"status": update.status}, user["id"])
         db.execute("UPDATE faults SET status = ?, assigned_to = COALESCE(assigned_to, ?) WHERE id = ?",
                    (update.status, user["username"], fault_id))
         return find_fault(db, fault_id)
@@ -175,7 +193,29 @@ def update_priority(fault_id: int, update: PriorityUpdate,
         fault = find_fault(db, fault_id)
         if fault["injuries"] and update.priority != "urgent":
             raise HTTPException(400, "A fault with injuries stays urgent")
+        record(db, fault, {"priority": update.priority}, user["id"])
         db.execute("UPDATE faults SET priority = ? WHERE id = ?", (update.priority, fault_id))
+        return find_fault(db, fault_id)
+
+
+@app.patch("/faults/{fault_id}/correct")
+def correct_fault(fault_id: int, correction: Correction, user=Depends(require_role("supervisor"))):
+    """Fix a mistake in a report. The old values and the reason stay in its history."""
+    values = correction.model_dump(exclude={"reason"})
+    if not correction.injuries:
+        values["injury_details"] = ""
+    if not correction.damage:
+        values["damage_details"] = ""
+    if correction.injuries:
+        values["priority"] = "urgent"
+    with get_db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        changed = record(db, find_fault(db, fault_id), values, user["id"], correction.reason)
+        if not changed:
+            raise HTTPException(400, "Nothing was changed")
+        # The names come from the Correction model above, never from the request
+        db.execute(f"UPDATE faults SET {', '.join(f'{key} = :{key}' for key in changed)} WHERE id = :id",
+                   {**changed, "id": fault_id})
         return find_fault(db, fault_id)
 
 

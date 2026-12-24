@@ -298,6 +298,97 @@ def test_same_name_in_two_places_is_two_machines(supervisor):
     assert len(supervisor.get("/machines").json()) == 3
 
 
+# --- Corrections and history ---
+
+def correct(client, **changes):
+    values = {"machine": "Lathe 2", "location": "", "description": "Oil leak", "machine_stopped": False,
+              "injuries": False, "injury_details": "", "damage": False, "damage_details": "",
+              "reason": "Chosen by mistake"}
+    return client.patch("/faults/1/correct", json={**values, **changes})
+
+
+def history(client):
+    return [(c["username"], c["field"], c["old_value"], c["new_value"])
+            for c in client.get("/faults/1").json()["changes"]]
+
+
+def test_history_shows_who_changed_what(supervisor):
+    engineer = log_in_as(supervisor, "engineer")
+    add_fault(engineer)
+    engineer.patch("/faults/1/priority", json={"priority": "high"})
+    engineer.patch("/faults/1/priority", json={"priority": "high"})  # no change, so not recorded
+    change(supervisor, 1, "in_progress")
+    assert history(supervisor) == [("engineer", "priority", "medium", "high"), ("boss", "status", "new", "in_progress")]
+
+
+def test_correcting_an_injury_unlocks_the_priority_and_keeps_the_old_value(supervisor):
+    add_fault(supervisor, injuries=True, injury_details="Hand")
+    fault = correct(supervisor).json()
+    assert (fault["injuries"], fault["injury_details"], fault["priority"]) == (0, "", "urgent")
+    assert ("boss", "injuries", 1, 0) in history(supervisor)
+    assert supervisor.get("/faults/1").json()["changes"][0]["reason"] == "Chosen by mistake"
+    assert supervisor.patch("/faults/1/priority", json={"priority": "low"}).status_code == 200
+
+
+def test_correcting_to_an_injury_makes_it_urgent(supervisor):
+    add_fault(supervisor, priority="low")
+    assert correct(supervisor, injuries=True).json()["priority"] == "urgent"
+
+
+def test_corrections_that_are_refused(supervisor):
+    engineer = log_in_as(supervisor, "engineer")
+    add_fault(engineer)
+    assert correct(engineer, location="Hall B").status_code == 403
+    assert correct(supervisor, location="Hall B", reason="").status_code == 422
+    assert correct(supervisor).status_code == 400
+
+
+def test_history_of_joined_and_sensor_changes(supervisor):
+    send(supervisor, 85, 85, 85, 96, 97, 98)
+    report = {"machine": "Pump 7", "description": "Hot", "injuries": True, "damage": False}
+    supervisor.post("/faults/1/confirm", json=report)
+    assert history(supervisor) == [("Sensor", "priority", "high", "urgent"), ("boss", "injuries", 0, 1)]
+
+
+# --- Passwords ---
+
+def try_login(username, password):
+    return TestClient(app).post("/login", json={"username": username, "password": password}).status_code
+
+
+def test_too_many_wrong_passwords_lock_the_name(supervisor, monkeypatch):
+    assert [try_login("boss", "wrong-password") for _ in range(6)] == [401] * 5 + [429]
+    assert try_login("BOSS", PASSWORD) == 429  # even the right one, in any letter case
+    assert [try_login("nobody", "wrong-password") for _ in range(6)] == [401] * 5 + [429]
+    monkeypatch.setattr("auth.LOCK_SECONDS", -1)  # the lock time has passed
+    assert try_login("boss", PASSWORD) == 200
+
+
+def test_a_right_password_clears_the_wrong_tries(supervisor):
+    for _ in range(3):
+        assert [try_login("boss", "wrong-password") for _ in range(4)] == [401] * 4
+        assert try_login("boss", PASSWORD) == 200
+
+
+def test_supervisor_can_unlock_with_a_new_password(supervisor):
+    log_in_as(supervisor, "technician")
+    for _ in range(6):
+        try_login("technician", "wrong-password")
+    supervisor.patch("/users/2", json={"password": "another-password"})
+    assert try_login("technician", "another-password") == 200
+
+
+def test_changing_my_password(supervisor):
+    other_device = TestClient(app)
+    other_device.post("/login", json={"username": "boss", "password": PASSWORD})
+    change = {"current": "wrong-password", "new": "another-password"}
+    assert supervisor.post("/me/password", json=change).status_code == 400
+    assert supervisor.post("/me/password", json={**change, "current": PASSWORD}).status_code == 200
+    assert supervisor.get("/me").status_code == 200
+    assert other_device.get("/me").status_code == 401
+    assert (try_login("boss", PASSWORD), try_login("boss", "another-password")) == (401, 200)
+
+
 # --- Editing accounts (the supervisor is account 1, the next one is 2) ---
 
 def test_rename_keeps_the_persons_reports(supervisor):

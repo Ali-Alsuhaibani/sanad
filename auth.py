@@ -14,6 +14,8 @@ router = APIRouter()
 Role = Literal["technician", "engineer", "supervisor"]
 SESSION_SECONDS = 8 * 60 * 60  # one work shift
 CONNECT_SECONDS = 5 * 60
+MAX_ATTEMPTS = 5
+LOCK_SECONDS = 15 * 60
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I/L
 
 
@@ -33,6 +35,11 @@ class Login(BaseModel):
 
 class NewUser(Login):
     role: Role
+
+
+class PasswordChange(BaseModel):
+    current: str = Field(min_length=1, max_length=200)
+    new: str = Field(min_length=8, max_length=200)
 
 
 class UserUpdate(BaseModel):
@@ -61,6 +68,41 @@ def hash_password(password, salt=None):
 def password_matches(password, stored):
     salt = bytes.fromhex(stored.split(":")[0])
     return hmac.compare_digest(hash_password(password, salt), stored)
+
+
+# Checked when the username does not exist, so both answers take the same time
+UNKNOWN_USER_HASH = hash_password(secrets.token_urlsafe(16))
+
+
+def check_password(username, password):
+    """Return the user if the password is right. Too many wrong tries lock the name for a while."""
+    now = int(time.time())
+    # Count the try before checking it, so many tries at the same moment are all counted
+    with get_db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DELETE FROM login_attempts WHERE created_at <= ?", (now - LOCK_SECONDS,))
+        tries = db.execute("SELECT count(*) FROM login_attempts WHERE username = ?", (username,)).fetchone()[0]
+        if tries >= MAX_ATTEMPTS:
+            raise HTTPException(429, f"Too many wrong passwords. Try again in {LOCK_SECONDS // 60} minutes.")
+        db.execute("INSERT INTO login_attempts VALUES (?, ?)", (username, now))
+        row = db.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+    if not password_matches(password, row["password_hash"] if row else UNKNOWN_USER_HASH) or row is None:
+        return None
+    with get_db() as db:
+        db.execute("DELETE FROM login_attempts WHERE username = ?", (username,))
+    return dict(row)
+
+
+def set_password(db, user, password):
+    """Change the password, and log the person out everywhere, including Claude."""
+    db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(password), user["id"]))
+    db.execute("DELETE FROM login_attempts WHERE username = ?", (user["username"],))
+    log_out_everywhere(db, user["id"])
+
+
+def log_out_everywhere(db, user_id):
+    db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+    db.execute("DELETE FROM connections WHERE user_id = ?", (user_id,))
 
 
 def current_user(session: str | None = Cookie(None)):
@@ -114,14 +156,14 @@ def create_first_supervisor(login: Login, response: Response):
 
 @router.post("/login")
 def log_in(login: Login, response: Response):
+    user = check_password(login.username, login.password)
+    if user is None:
+        raise HTTPException(401, "Wrong username or password")
+    if not user["active"]:
+        raise HTTPException(403, "This account is deactivated. Ask your supervisor.")
     with get_db() as db:
-        row = db.execute("SELECT * FROM users WHERE username = ?", (login.username,)).fetchone()
-        if row is None or not password_matches(login.password, row["password_hash"]):
-            raise HTTPException(401, "Wrong username or password")
-        if not row["active"]:
-            raise HTTPException(403, "This account is deactivated. Ask your supervisor.")
-        start_session(db, response, row["id"])
-        return {"username": row["username"], "role": row["role"]}
+        start_session(db, response, user["id"])
+    return {"username": user["username"], "role": user["role"]}
 
 
 @router.post("/logout")
@@ -135,6 +177,16 @@ def log_out(response: Response, session: str | None = Cookie(None)):
 @router.get("/me")
 def me(user=Depends(current_user)):
     return user
+
+
+@router.post("/me/password")
+def change_my_password(change: PasswordChange, response: Response, user=Depends(current_user)):
+    if check_password(user["username"], change.current) is None:
+        raise HTTPException(400, "The current password is wrong")
+    with get_db() as db:
+        set_password(db, user, change.new)
+        start_session(db, response, user["id"])  # stay logged in here only
+    return {"ok": True}
 
 
 # --- Connecting Claude to a person's account, without giving it the password ---
@@ -217,11 +269,9 @@ def edit_user(user_id: int, update: UserUpdate, user=Depends(require_role("super
         if update.role:
             db.execute("UPDATE users SET role = ? WHERE id = ?", (update.role, user_id))
         if update.password:
-            db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(update.password), user_id))
+            set_password(db, {"id": user_id, "username": update.username or row["username"]}, update.password)
         if update.active is not None:
             db.execute("UPDATE users SET active = ? WHERE id = ?", (update.active, user_id))
-        if update.password or update.active is False:
-            # Log the person out everywhere, including Claude
-            db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
-            db.execute("DELETE FROM connections WHERE user_id = ?", (user_id,))
+        if update.active is False:
+            log_out_everywhere(db, user_id)
         return dict(db.execute("SELECT id, username, role, active FROM users WHERE id = ?", (user_id,)).fetchone())

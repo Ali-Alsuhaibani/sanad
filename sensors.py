@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from db import get_db
+from history import record
 
 router = APIRouter()
 KEY_FILE = "sensor_key.txt"
@@ -77,11 +78,11 @@ def check(db, reading, name, values):
     # Only this sensor's own fault counts. A person's report on the same machine
     # may be about something else, so it must never hide an alarm.
     fault = db.execute("""
-        SELECT id FROM faults
+        SELECT id, priority FROM faults
         WHERE machine = ? AND location = ? AND sensor = ? AND status != 'done'
     """, (reading.machine, reading.location, name)).fetchone()
     if fault:
-        if priority == "urgent":
+        if priority == "urgent" and record(db, fault, {"priority": "urgent"}, None):
             db.execute("UPDATE faults SET priority = 'urgent' WHERE id = ?", (fault["id"],))
         return fault["id"]
 

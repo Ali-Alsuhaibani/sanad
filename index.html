@@ -73,6 +73,10 @@ dialog{border:0;border-radius:6px;padding:24px;width:min(560px,calc(100% - 32px)
 dl{margin:16px 0;display:grid;grid-template-columns:auto 1fr;border-top:1px solid var(--bg)}
 dt,dd{margin:0;padding:8px;border-bottom:1px solid var(--bg);overflow-wrap:anywhere}
 dt{font-weight:600}
+.stack{display:grid;gap:14px;margin-bottom:16px}
+#history{margin-bottom:16px}
+#history .user{gap:4px}
+#history small{font-size:17px;color:var(--soft)}
 dialog h3{margin:0 0 8px;font-size:20px}
 dialog::backdrop{background:#14212bb3}
 dialog p{margin:8px 0 16px}
@@ -84,7 +88,7 @@ dialog .plain,.outline{border:1px solid var(--line)}
 <body>
 <header><div class="wrap">
   <div id="brand"><img src="/logo.svg" alt="Sanad سند" width="104" height="104"><h1>Maintenance work orders</h1></div>
-  <div id="who"><span id="name"></span><button class="plain" id="logout">Log out</button></div>
+  <div id="who"><span id="name"></span><button class="plain" id="changePassword">Change password</button><button class="plain" id="logout">Log out</button></div>
 </div></header>
 
 <div class="wrap">
@@ -152,7 +156,31 @@ dialog .plain,.outline{border:1px solid var(--line)}
   <h2 id="detailsTitle"></h2>
   <dl id="facts"></dl>
   <div id="joined"></div>
-  <div class="row"><button id="closeDetails">Close</button></div>
+  <div id="history"></div>
+  <form id="correctForm" class="stack" hidden>
+    <h3>Correct this report</h3>
+    <label>Machine <input name="machine" dir="auto" maxlength="100" required></label>
+    <label>Location <input name="location" dir="auto" maxlength="100"></label>
+    <label>Fault <textarea name="description" dir="auto" rows="3" maxlength="3000" required></textarea></label>
+    <label>Machine stopped <select name="machine_stopped"><option value="true">Yes</option><option value="false">No</option></select></label>
+    <label>Injuries <select name="injuries"><option value="true">Yes</option><option value="false">No</option></select></label>
+    <label>Injury details <input name="injury_details" dir="auto" maxlength="1000"></label>
+    <label>Property damage <select name="damage"><option value="true">Yes</option><option value="false">No</option></select></label>
+    <label>Damage details <input name="damage_details" dir="auto" maxlength="1000"></label>
+    <label>Why is it changed? <input name="reason" dir="auto" minlength="3" maxlength="500" required></label>
+    <button class="main">Save correction</button>
+  </form>
+  <div class="row"><button id="correct" class="plain" hidden>Correct this report</button><button id="closeDetails">Close</button></div>
+</dialog>
+<dialog id="passwordDialog" aria-labelledby="passwordTitle">
+  <h2 id="passwordTitle">Change password</h2>
+  <p>You stay logged in here, and are logged out everywhere else.</p>
+  <form id="passwordForm" class="stack">
+    <label>Current password <input name="current" type="password" autocomplete="current-password" required></label>
+    <label>New password <input name="new" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters" required></label>
+    <button class="main">Save password</button>
+    <button type="button" class="plain" id="cancelPassword">Cancel</button>
+  </form>
 </dialog>
 <template id="editUser"><form class="edit">
   <label>Username <input name="username" autocomplete="off" maxlength="50" required></label>
@@ -264,7 +292,7 @@ function drawCard(f, lane) {
   if (f.injury_details) el("small", "Injury: " + f.injury_details, card);
   if (f.damage_details) el("small", "Damage: " + f.damage_details, card);
   el("small", `Order #${f.id}, reported by ${f.reported_by}, ${timeAgo(f.created_at).toLowerCase()}`, card);
-  if (f.sensor && !f.also_reported_by && f.status !== "done") el("small", "Opened by a sensor. Check that nobody is hurt.", card);
+  if (f.sensor && !f.checked_by_person && f.status !== "done") el("small", "Opened by a sensor. Check that nobody is hurt.", card);
   if (f.also_reported_by) el("small", "Also reported by " + f.also_reported_by.replaceAll(",", ", "), card);
   if (f.assigned_to) el("small", "Repair by: " + f.assigned_to, card);
 
@@ -291,7 +319,7 @@ async function showDetailsOf(id) {
   const f = await api("/faults/" + id);
   if (!f) return;
   // A sensor cannot see people or damage, so its "no" means "not known"
-  const unknown = f.sensor && !f.joined_reports.length;
+  const unknown = f.sensor && !f.checked_by_person;
   const yesNo = value => value ? "Yes" : unknown ? "Not known, opened by a sensor" : "No";
   const time = utc => new Date(utc.replace(" ", "T") + "Z").toLocaleString("en-GB", {dateStyle: "medium", timeStyle: "short"});
   const facts = {
@@ -322,7 +350,46 @@ async function showDetailsOf(id) {
     el("span", r.description, box).dir = "auto";
     el("small", `${r.username}, ${time(r.created_at)}`, box);
   }
-  $("details").showModal();
+  $("history").replaceChildren();
+  if (f.changes.length) el("h3", "History", $("history"));
+  for (const c of f.changes) {
+    const box = el("div", "", $("history"), "user");
+    el("span", `${fieldNames[c.field]}: ${showValue(c.field, c.old_value)} → ${showValue(c.field, c.new_value)}`, box);
+    if (c.reason) el("small", "Reason: " + c.reason, box);
+    el("small", `${c.username}, ${time(c.created_at)}`, box);
+  }
+
+  const correct = $("correctForm");
+  correct.hidden = true;
+  $("correct").hidden = me.role !== "supervisor";
+  $("correct").onclick = () => {
+    for (const key of ["machine", "location", "description", "injury_details", "damage_details"]) correct[key].value = f[key];
+    for (const key of yesNoFields) correct[key].value = String(Boolean(f[key]));
+    correct.reason.value = "";
+    correct.hidden = false;
+    $("correct").hidden = true;
+    correct.scrollIntoView();
+  };
+  correct.onsubmit = async (e) => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(correct));
+    for (const key of yesNoFields) data[key] = data[key] === "true";
+    if (!await api(`/faults/${id}/correct`, "PATCH", data)) return;
+    await load();
+    showDetailsOf(id);
+  };
+  if (!$("details").open) $("details").showModal();
+}
+
+const yesNoFields = ["machine_stopped", "injuries", "damage"];
+const fieldNames = {
+  machine: "Machine", location: "Location", description: "Fault", status: "Status", priority: "Priority",
+  machine_stopped: "Machine stopped", injuries: "Injuries", injury_details: "Injury details",
+  damage: "Property damage", damage_details: "Damage details",
+};
+function showValue(field, value) {
+  if (yesNoFields.includes(field)) return value ? "Yes" : "No";
+  return lanes[value] && field === "status" ? lanes[value] : field === "priority" ? priorities[value] : value || "empty";
 }
 $("closeDetails").onclick = () => $("details").close();
 
@@ -484,6 +551,14 @@ function drawUser(u) {
 $("userForm").onsubmit = async (e) => {
   e.preventDefault();
   if (await api("/users", "POST", Object.fromEntries(new FormData(e.target)))) { e.target.reset(); loadUsers(); }
+};
+$("changePassword").onclick = () => { $("passwordForm").reset(); $("passwordDialog").showModal(); };
+$("cancelPassword").onclick = () => $("passwordDialog").close();
+$("passwordForm").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!await api("/me/password", "POST", Object.fromEntries(new FormData(e.target)))) return;
+  $("passwordDialog").close();
+  $("note").textContent = "Password changed.";
 };
 $("logout").onclick = async () => { await api("/logout", "POST"); location.href = "/login"; };
 

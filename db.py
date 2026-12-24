@@ -87,3 +87,22 @@ def create_tables():
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        # Who changed what in a fault. The values have no type, so numbers stay numbers.
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS changes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                fault_id INTEGER NOT NULL REFERENCES faults(id),
+                user_id INTEGER REFERENCES users(id),
+                field TEXT NOT NULL,
+                old_value,
+                new_value,
+                reason TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS login_attempts (
+                username TEXT NOT NULL COLLATE NOCASE,
+                created_at INTEGER NOT NULL
+            )
+        """)
