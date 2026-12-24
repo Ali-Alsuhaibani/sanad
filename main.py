@@ -198,8 +198,22 @@ def update_priority(fault_id: int, update: PriorityUpdate,
         return find_fault(db, fault_id)
 
 
+def check_may_correct(user, fault, correction):
+    """Supervisors may correct any report. Others only their own, before a repair starts."""
+    if user["role"] == "supervisor":
+        return
+    if fault["reported_by"] != user["username"]:
+        raise HTTPException(403, "Only the person who reported this, or a supervisor, can correct it")
+    if fault["status"] != "new":
+        raise HTTPException(403, "The repair has started. Ask a supervisor to correct this.")
+    # Nobody should be pressed into taking their own injury out of a report
+    lost_details = fault["injury_details"] and not correction.injury_details.strip()
+    if fault["injuries"] and (not correction.injuries or lost_details):
+        raise HTTPException(403, "Only a supervisor can remove an injury")
+
+
 @app.patch("/faults/{fault_id}/correct")
-def correct_fault(fault_id: int, correction: Correction, user=Depends(require_role("supervisor"))):
+def correct_fault(fault_id: int, correction: Correction, user=Depends(current_user)):
     """Fix a mistake in a report. The old values and the reason stay in its history."""
     values = correction.model_dump(exclude={"reason"})
     if not correction.injuries:
@@ -210,7 +224,9 @@ def correct_fault(fault_id: int, correction: Correction, user=Depends(require_ro
         values["priority"] = "urgent"
     with get_db() as db:
         db.execute("BEGIN IMMEDIATE")
-        changed = record(db, find_fault(db, fault_id), values, user["id"], correction.reason)
+        fault = find_fault(db, fault_id)
+        check_may_correct(user, fault, correction)
+        changed = record(db, fault, values, user["id"], correction.reason)
         if not changed:
             raise HTTPException(400, "Nothing was changed")
         # The names come from the Correction model above, never from the request

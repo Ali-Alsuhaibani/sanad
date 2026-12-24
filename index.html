@@ -164,6 +164,7 @@ dialog .plain,.outline{border:1px solid var(--line)}
     <label>Fault <textarea name="description" dir="auto" rows="3" maxlength="3000" required></textarea></label>
     <label>Machine stopped <select name="machine_stopped"><option value="true">Yes</option><option value="false">No</option></select></label>
     <label>Injuries <select name="injuries"><option value="true">Yes</option><option value="false">No</option></select></label>
+    <p class="note" id="injuryNote" hidden>Only a supervisor can remove an injury.</p>
     <label>Injury details <input name="injury_details" dir="auto" maxlength="1000"></label>
     <label>Property damage <select name="damage"><option value="true">Yes</option><option value="false">No</option></select></label>
     <label>Damage details <input name="damage_details" dir="auto" maxlength="1000"></label>
@@ -354,18 +355,26 @@ async function showDetailsOf(id) {
   if (f.changes.length) el("h3", "History", $("history"));
   for (const c of f.changes) {
     const box = el("div", "", $("history"), "user");
-    el("span", `${fieldNames[c.field]}: ${showValue(c.field, c.old_value)} → ${showValue(c.field, c.new_value)}`, box);
+    // bdi keeps Arabic values from swapping sides around the arrow
+    const line = el("span", fieldNames[c.field] + ": ", box);
+    el("bdi", showValue(c.field, c.old_value), line);
+    line.append(" → ");
+    el("bdi", showValue(c.field, c.new_value), line);
     if (c.reason) el("small", "Reason: " + c.reason, box);
     el("small", `${c.username}, ${time(c.created_at)}`, box);
   }
 
   const correct = $("correctForm");
   correct.hidden = true;
-  $("correct").hidden = me.role !== "supervisor";
+  const supervisor = me.role === "supervisor";
+  $("correct").hidden = !supervisor && !(f.reported_by === me.username && f.status === "new");
   $("correct").onclick = () => {
     for (const key of ["machine", "location", "description", "injury_details", "damage_details"]) correct[key].value = f[key];
     for (const key of yesNoFields) correct[key].value = String(Boolean(f[key]));
     correct.reason.value = "";
+    const lockInjury = Boolean(f.injuries) && !supervisor;
+    correct.injuries.querySelector("[value=false]").disabled = lockInjury;
+    $("injuryNote").hidden = !lockInjury;
     correct.hidden = false;
     $("correct").hidden = true;
     correct.scrollIntoView();

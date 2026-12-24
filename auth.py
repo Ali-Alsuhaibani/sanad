@@ -70,6 +70,14 @@ def password_matches(password, stored):
     return hmac.compare_digest(hash_password(password, salt), stored)
 
 
+def hash_token(token):
+    """Only this is stored, so a stolen database cannot be used to log in as someone.
+
+    A fast hash is enough here: a token is long and random, so it cannot be guessed.
+    """
+    return hashlib.sha256((token or "").encode()).hexdigest()
+
+
 # Checked when the username does not exist, so both answers take the same time
 UNKNOWN_USER_HASH = hash_password(secrets.token_urlsafe(16))
 
@@ -111,7 +119,7 @@ def current_user(session: str | None = Cookie(None)):
             SELECT users.id, username, role FROM sessions
             JOIN users ON users.id = sessions.user_id
             WHERE token = ? AND expires_at > ? AND active = 1
-        """, (session, int(time.time()))).fetchone()
+        """, (hash_token(session), int(time.time()))).fetchone()
     if row is None:
         raise HTTPException(401, "Please log in")
     return dict(row)
@@ -129,7 +137,7 @@ def start_session(db, response, user_id):
     token = secrets.token_urlsafe(32)
     db.execute("DELETE FROM sessions WHERE expires_at <= ?", (int(time.time()),))
     db.execute("INSERT INTO sessions VALUES (?, ?, ?)",
-               (token, user_id, int(time.time()) + SESSION_SECONDS))
+               (hash_token(token), user_id, int(time.time()) + SESSION_SECONDS))
     # httponly: JavaScript cannot read it. samesite: other sites cannot send it.
     response.set_cookie("session", token, httponly=True, samesite="strict", max_age=SESSION_SECONDS)
 
@@ -169,7 +177,7 @@ def log_in(login: Login, response: Response):
 @router.post("/logout")
 def log_out(response: Response, session: str | None = Cookie(None)):
     with get_db() as db:
-        db.execute("DELETE FROM sessions WHERE token = ?", (session,))
+        db.execute("DELETE FROM sessions WHERE token = ?", (hash_token(session),))
     response.delete_cookie("session")
     return {"ok": True}
 
@@ -202,7 +210,7 @@ def start_connection():
     with get_db() as db:
         db.execute("DELETE FROM connections WHERE expires_at <= ?", (now,))
         db.execute("INSERT INTO connections (secret, code, expires_at) VALUES (?, ?, ?)",
-                   (secret, code, now + CONNECT_SECONDS))
+                   (hash_token(secret), code, now + CONNECT_SECONDS))
     return {"secret": secret, "code": code}
 
 
@@ -222,12 +230,12 @@ def allow_connection(body: Code, user=Depends(current_user)):
 def finish_connection(body: Secret, response: Response):
     with get_db() as db:
         row = db.execute("SELECT * FROM connections WHERE secret = ? AND expires_at > ?",
-                         (body.secret, int(time.time()))).fetchone()
+                         (hash_token(body.secret), int(time.time()))).fetchone()
         if row is None:
             raise HTTPException(404, "This request has expired")
         if row["user_id"] is None:
             raise HTTPException(409, "Waiting for the person to press Allow")
-        db.execute("DELETE FROM connections WHERE secret = ?", (body.secret,))
+        db.execute("DELETE FROM connections WHERE secret = ?", (hash_token(body.secret),))
         start_session(db, response, row["user_id"])
     return {"ok": True}
 

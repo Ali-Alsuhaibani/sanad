@@ -16,7 +16,7 @@ A web app for reporting machine faults in a factory and tracking each repair. A 
 - The person always checks the form before sending. The app never guesses about injuries.
 - A fault with injuries is always urgent, and nobody can lower its priority.
 - Every change to a fault is recorded: who, when, the old value and the new one.
-- A supervisor can correct a report, and must give a reason.
+- People can correct their own report until a repair starts. A supervisor can correct any report, and only a supervisor can remove an injury. A reason is always needed.
 - Five wrong passwords lock the username for 15 minutes.
 - If the machine already has an open fault, the app shows it and asks if it is the same one. Joining a report never removes an injury or lowers the priority.
 - If a sensor stays over its limit for three readings in a row, the app opens a fault without a person. One high reading alone is ignored.
@@ -28,8 +28,10 @@ A web app for reporting machine faults in a factory and tracking each repair. A 
 | Report a fault | Yes | Yes | Yes |
 | Start and finish repairs | Yes | Yes | Yes |
 | Change priority | No | Yes | Yes |
-| Correct a report | No | No | Yes |
+| Correct a report | Own, while new | Own, while new | Any |
 | Add accounts, and edit or deactivate them | No | No | Yes |
+
+![The history of a report](history.png)
 
 ## Design
 
@@ -59,7 +61,7 @@ flowchart LR
 | `index.html`, `login.html`, `connect.html`, `logo.svg`, `icon.svg` | Pages, logo and browser tab icon |
 | `test_main.py` | Tests |
 
-Passwords are stored as salted scrypt hashes. The session cookie is HttpOnly and SameSite=Strict.
+Passwords are stored as salted scrypt hashes, and session tokens as SHA-256 hashes, so a stolen database cannot be used to log in directly. The session cookie is HttpOnly and SameSite=Strict.
 
 ## Run (Windows)
 

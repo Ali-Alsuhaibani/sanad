@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 from mcp.server.mcpserver.exceptions import ToolError
 
 import mcp_server
+from db import get_db
 from duplicates import looks_same
 from extract import extract_with_rules
 from main import app
@@ -336,11 +337,30 @@ def test_correcting_to_an_injury_makes_it_urgent(supervisor):
 
 
 def test_corrections_that_are_refused(supervisor):
-    engineer = log_in_as(supervisor, "engineer")
-    add_fault(engineer)
-    assert correct(engineer, location="Hall B").status_code == 403
+    add_fault(supervisor)
     assert correct(supervisor, location="Hall B", reason="").status_code == 422
     assert correct(supervisor).status_code == 400
+
+
+def test_reporter_corrects_only_their_own_new_report(supervisor):
+    technician, engineer = log_in_as(supervisor, "technician"), log_in_as(supervisor, "engineer")
+    add_fault(technician)
+    assert correct(engineer, location="Hall B").status_code == 403
+    assert correct(technician, location="Hall B").json()["location"] == "Hall B"
+    change(engineer, 1, "in_progress")
+    assert correct(technician, location="Hall C").status_code == 403
+    assert correct(supervisor, location="Hall C").status_code == 200
+
+
+def test_reporter_can_add_an_injury_but_not_remove_it(supervisor):
+    technician = log_in_as(supervisor, "technician")
+    add_fault(technician)
+    injured = {"injuries": True, "injury_details": "Hand"}
+    assert correct(technician, **injured).json()["priority"] == "urgent"
+    assert correct(technician).status_code == 403
+    assert correct(technician, injuries=True, injury_details=" ").status_code == 403
+    assert correct(technician, **injured, location="Hall B").status_code == 200
+    assert correct(supervisor).json()["injuries"] == 0
 
 
 def test_history_of_joined_and_sensor_changes(supervisor):
@@ -387,6 +407,18 @@ def test_changing_my_password(supervisor):
     assert supervisor.get("/me").status_code == 200
     assert other_device.get("/me").status_code == 401
     assert (try_login("boss", PASSWORD), try_login("boss", "another-password")) == (401, 200)
+
+
+def test_a_stolen_database_cannot_be_used_to_log_in(supervisor):
+    secret = supervisor.post("/connect/start").json()["secret"]
+    stolen = open("maintenance.db", "rb").read()
+    for value in [PASSWORD, supervisor.cookies["session"], secret]:
+        assert value.encode() not in stolen
+
+    with get_db() as db:
+        stored = db.execute("SELECT token FROM sessions").fetchone()["token"]
+    thief = TestClient(app, cookies={"session": stored})
+    assert thief.get("/me").status_code == 401
 
 
 # --- Editing accounts (the supervisor is account 1, the next one is 2) ---
