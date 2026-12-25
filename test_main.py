@@ -242,6 +242,22 @@ def test_vibration_has_its_own_fault(supervisor):
     assert {f["sensor"] for f in supervisor.get("/faults").json()} == {"temperature", "vibration"}
 
 
+def test_thiqa_opens_one_fault_for_each_subject(supervisor):
+    headers = {"X-Sensor-Key": open("sensor_key.txt").read()}
+    report = {"machine": "Pump 9", "location": "Hall C", "subject": "temperature",
+              "description": "Do not trust the temperature sensor", "priority": "high"}
+
+    def report_it(**changes):
+        return supervisor.post("/thiqa-reports", json={**report, **changes}, headers=headers).json()
+
+    assert report_it() == {"fault": 1, "new": True}
+    assert report_it(priority="urgent") == {"fault": 1, "new": False}
+    assert report_it(subject="machine") == {"fault": 2, "new": True}
+    fault = supervisor.get("/faults/1").json()
+    assert (fault["reported_by"], fault["priority"], fault["checked_by_person"]) == ("Thiqa", "urgent", 0)
+    assert supervisor.post("/thiqa-reports", json=report).status_code == 401
+
+
 def test_readings_need_the_sensor_key(supervisor):
     assert send(supervisor, 85, key="wrong").status_code == 401
     assert supervisor.post("/readings", json={"machine": "x", "temperature": 1, "vibration": 1}).status_code == 401

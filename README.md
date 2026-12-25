@@ -95,6 +95,10 @@ Pump 7 slowly overheats, and after about 20 seconds the app opens a fault for it
 
 A real device can send the same request: `POST /readings` with the machine, location, temperature and vibration, and the key from `sensor_key.txt` in the `X-Sensor-Key` header. The app makes that file when it first starts. Do not share it.
 
+## Reports from Thiqa
+
+Thiqa is a separate app that finds sensors that cannot be trusted. It sends `POST /thiqa-reports` with the same sensor key, and Sanad opens one fault for each sensor it doubts.
+
 ## Use it from Claude Desktop (MCP)
 
 Claude can report faults, list them and update repairs. The web app must be running.

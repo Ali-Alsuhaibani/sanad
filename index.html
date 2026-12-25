@@ -293,7 +293,7 @@ function drawCard(f, lane) {
   if (f.injury_details) el("small", "Injury: " + f.injury_details, card);
   if (f.damage_details) el("small", "Damage: " + f.damage_details, card);
   el("small", `Order #${f.id}, reported by ${f.reported_by}, ${timeAgo(f.created_at).toLowerCase()}`, card);
-  if (f.sensor && !f.checked_by_person && f.status !== "done") el("small", "Opened by a sensor. Check that nobody is hurt.", card);
+  if (f.sensor && !f.checked_by_person && f.status !== "done") el("small", "Opened automatically. Check that nobody is hurt.", card);
   if (f.also_reported_by) el("small", "Also reported by " + f.also_reported_by.replaceAll(",", ", "), card);
   if (f.assigned_to) el("small", "Repair by: " + f.assigned_to, card);
 
@@ -321,7 +321,7 @@ async function showDetailsOf(id) {
   if (!f) return;
   // A sensor cannot see people or damage, so its "no" means "not known"
   const unknown = f.sensor && !f.checked_by_person;
-  const yesNo = value => value ? "Yes" : unknown ? "Not known, opened by a sensor" : "No";
+  const yesNo = value => value ? "Yes" : unknown ? "Not known, opened automatically" : "No";
   const time = utc => new Date(utc.replace(" ", "T") + "Z").toLocaleString("en-GB", {dateStyle: "medium", timeStyle: "short"});
   const facts = {
     "Machine": f.machine,

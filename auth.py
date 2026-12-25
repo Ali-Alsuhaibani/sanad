@@ -20,8 +20,8 @@ CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I/L
 
 
 def not_reserved(name):
-    if name.strip().lower() == "sensor":
-        raise ValueError("This name is reserved for sensor reports")
+    if name.strip().lower() in ("sensor", "thiqa"):
+        raise ValueError("This name is reserved for automatic reports")
     return name
 
 
