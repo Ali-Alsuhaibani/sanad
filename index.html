@@ -20,7 +20,8 @@ h1{margin:0;font-size:32px;line-height:1.2}
 .user .row{justify-content:space-between}
 .off{color:var(--soft);text-decoration:line-through}
 .edit{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
-#who{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:center}
+header .wrap{max-width:1300px}
+#who{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center}
 h2{margin:0;font-size:24px}
 input,select,textarea,button{font:inherit;border-radius:4px;padding:10px 14px}
 input,select,textarea{width:100%;text-align:center;border:1px solid var(--line);background:#fff;color:var(--ink)}
@@ -28,6 +29,7 @@ input[type=radio]{width:22px;height:22px;margin:0 6px 0 0;vertical-align:-3px}
 button{border:0;cursor:pointer;font-weight:600;background:var(--steel);color:#fff}
 button.main{background:#f2b705;color:var(--ink)}
 button.plain{background:#fff;color:var(--ink)}
+a.button{padding:10px 14px;border-radius:4px;background:#fff;color:var(--ink);font-weight:600;text-decoration:none}
 button:disabled{opacity:.6;cursor:default}
 button.live{background:#b3261e}
 :focus-visible{outline:3px solid #4aa3df;outline-offset:2px}
@@ -88,7 +90,7 @@ dialog .plain,.outline{border:1px solid var(--line)}
 <body>
 <header><div class="wrap">
   <div id="brand"><img src="/logo.svg" alt="Sanad سند" width="104" height="104"><h1>Maintenance work orders</h1></div>
-  <div id="who"><span id="name"></span><button class="plain" id="changePassword">Change password</button><button class="plain" id="logout">Log out</button></div>
+  <div id="who"><span id="name"></span><a class="button" id="thiqaLink" href="#">Open Thiqa</a><button class="plain" id="changePassword">Change password</button><button class="plain" id="logout">Log out</button></div>
 </div></header>
 
 <div class="wrap">
@@ -575,6 +577,10 @@ $("logout").onclick = async () => { await api("/logout", "POST"); location.href 
   me = await api("/me");
   if (!me) return;
   $("name").textContent = `${me.username} (${me.role})`;
+  // The same host as this page, so that the login is shared
+  const link = new URL(me.thiqa);
+  if (["127.0.0.1", "localhost"].includes(link.hostname)) link.hostname = location.hostname;
+  $("thiqaLink").href = link;
   if (me.role === "supervisor") { $("team").hidden = false; loadUsers(); }
   await load();
   refresh();

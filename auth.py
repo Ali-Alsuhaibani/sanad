@@ -1,6 +1,7 @@
 """Accounts, login sessions and role checks."""
 import hashlib
 import hmac
+import os
 import secrets
 import time
 from typing import Annotated, Literal
@@ -11,6 +12,7 @@ from pydantic import AfterValidator, BaseModel, Field
 from db import get_db
 
 router = APIRouter()
+THIQA_URL = os.environ.get("THIQA_URL", "http://127.0.0.1:8001")  # the page links to it
 Role = Literal["technician", "engineer", "supervisor"]
 SESSION_SECONDS = 8 * 60 * 60  # one work shift
 CONNECT_SECONDS = 5 * 60
@@ -184,7 +186,7 @@ def log_out(response: Response, session: str | None = Cookie(None)):
 
 @router.get("/me")
 def me(user=Depends(current_user)):
-    return user
+    return {**user, "thiqa": THIQA_URL}
 
 
 @router.post("/me/password")

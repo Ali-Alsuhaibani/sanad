@@ -97,7 +97,7 @@ A real device can send the same request: `POST /readings` with the machine, loca
 
 ## Reports from Thiqa
 
-Thiqa is a separate app that finds sensors that cannot be trusted. It sends `POST /thiqa-reports` with the same sensor key, and Sanad opens one fault for each sensor it doubts.
+Thiqa is a separate app that finds sensors that cannot be trusted. It sends `POST /thiqa-reports` with the same sensor key, and Sanad opens one fault for each sensor it doubts. People log in to Thiqa with their Sanad account, and each app has a button that opens the other. If Thiqa is not at `http://127.0.0.1:8001`, set its address in `THIQA_URL`.
 
 ## Use it from Claude Desktop (MCP)
 
