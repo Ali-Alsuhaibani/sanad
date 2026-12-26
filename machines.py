@@ -1,15 +1,13 @@
-"""One line per machine: its state, worked out from its reports and its sensor."""
+"""The machines that have an open fault, with their state. Thiqa shows all the machines and their sensors."""
 from fastapi import APIRouter, Depends
 
 from auth import current_user
 from db import get_db
 from duplicates import words
-from sensors import latest_readings
 
 router = APIRouter()
-SIGNAL_LOST_SECONDS = 15
 # The states that need someone come first
-ORDER = ["stopped", "needs_repair", "over_limit", "under_repair", "no_signal", "normal", "no_open_faults"]
+ORDER = ["stopped", "needs_repair", "under_repair"]
 
 
 def find_group(groups, machine, location):
@@ -23,52 +21,29 @@ def find_group(groups, machine, location):
     if len(same_name) == 1 and (not place or not words(same_name[0]["location"])):
         same_name[0]["location"] = same_name[0]["location"] or location
         return same_name[0]
-    group = {"machine": machine, "location": location, "faults": [], "reading": None}
+    group = {"machine": machine, "location": location, "faults": []}
     groups.append(group)
     return group
 
 
-def state(group):
-    open_faults = [fault for fault in group["faults"] if fault["status"] != "done"]
-    reading = group["reading"]
-    if any(fault["status"] == "in_progress" for fault in open_faults):
+def state(faults):
+    if any(fault["status"] == "in_progress" for fault in faults):
         return "under_repair"
-    if any(fault["machine_stopped"] for fault in open_faults):
-        return "stopped"
-    if open_faults:
-        return "needs_repair"
-    if reading is None:
-        return "no_open_faults"  # nobody measures it, so we cannot say it is fine
-    if reading["age"] > SIGNAL_LOST_SECONDS:
-        return "no_signal"
-    return "over_limit" if any(reading["levels"].values()) else "normal"
+    return "stopped" if any(fault["machine_stopped"] for fault in faults) else "needs_repair"
 
 
 @router.get("/machines")
 def list_machines(user=Depends(current_user)):
     groups = []
     with get_db() as db:
-        for reading in latest_readings(db):
-            find_group(groups, reading["machine"], reading["location"])["reading"] = reading
         # Reports with a location first, so the ones without can find their machine
-        for fault in db.execute("SELECT * FROM faults ORDER BY location = '', id").fetchall():
-            find_group(groups, fault["machine"], fault["location"])["faults"].append(dict(fault))
-
-    result = []
-    for group in groups:
-        open_faults = [fault for fault in group["faults"] if fault["status"] != "done"]
-        reading = group["reading"]
-        result.append({
-            "machine": group["machine"],
-            "location": group["location"],
-            "state": state(group),
-            "machine_stopped": any(fault["machine_stopped"] for fault in open_faults),
-            "open_orders": sorted(fault["id"] for fault in open_faults),
-            "reading": reading and {
-                "temperature": reading["temperature"],
-                "vibration": reading["vibration"],
-                "levels": reading["levels"],
-                "lost": reading["age"] > SIGNAL_LOST_SECONDS,
-            },
-        })
+        for fault in db.execute("SELECT * FROM faults WHERE status != 'done' ORDER BY location = '', id").fetchall():
+            find_group(groups, fault["machine"], fault["location"])["faults"].append(fault)
+    result = [{
+        "machine": group["machine"],
+        "location": group["location"],
+        "state": state(group["faults"]),
+        "machine_stopped": any(fault["machine_stopped"] for fault in group["faults"]),
+        "open_orders": sorted(fault["id"] for fault in group["faults"]),
+    } for group in groups]
     return sorted(result, key=lambda row: (ORDER.index(row["state"]), row["machine"]))

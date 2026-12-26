@@ -65,19 +65,8 @@ def create_tables():
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
         """)
-        # "temperature" or "vibration" when a sensor opened the fault, empty when a person did
+        # What the report was about when Thiqa opened the fault, empty when a person did
         add_missing_column(db, "faults", "sensor", "TEXT")
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS readings (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                machine TEXT NOT NULL,
-                location TEXT NOT NULL,
-                temperature REAL NOT NULL,
-                vibration REAL NOT NULL,
-                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
-        db.execute("CREATE INDEX IF NOT EXISTS readings_by_machine ON readings (machine, location, id)")
         # Other people who reported a fault that was already open
         db.execute("""
             CREATE TABLE IF NOT EXISTS confirmations (

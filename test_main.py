@@ -186,81 +186,50 @@ def test_only_supervisor_adds_accounts(supervisor):
     assert response.status_code == 403
 
 
-# --- Sensors ---
+# --- Reports from Thiqa ---
 
-def send(client, *temperatures, vibration=3, machine="Pump 7", key=None):
-    headers = {"X-Sensor-Key": key or open("sensor_key.txt").read()}
-    for temperature in temperatures:
-        response = client.post("/readings", headers=headers, json={
-            "machine": machine, "location": "Hall B", "temperature": temperature, "vibration": vibration})
-    return response
-
-
-def test_three_high_readings_open_one_fault(supervisor):
-    send(supervisor, 82, 84)
-    assert supervisor.get("/faults").json() == []
-    send(supervisor, 86, 87, 88)
-    faults = supervisor.get("/faults").json()
-    assert len(faults) == 1
-    assert (faults[0]["reported_by"], faults[0]["sensor"], faults[0]["priority"]) == ("Sensor", "temperature", "high")
-    assert "82, 84, 86" in faults[0]["description"]
+def thiqa_reports(client, key=None, **changes):
+    report = {"machine": "Pump 7", "location": "Hall B", "subject": "Temperature",
+              "description": "Do not trust the temperature sensor", "priority": "high"}
+    return client.post("/thiqa-reports", json={**report, **changes},
+                       headers={"X-Sensor-Key": key or open("sensor_key.txt").read()})
 
 
-def test_one_jump_is_ignored(supervisor):
-    send(supervisor, 60, 90, 60, 90, 90, 60)
-    assert supervisor.get("/faults").json() == []
+def test_thiqa_opens_one_fault_for_each_subject(supervisor):
+    assert thiqa_reports(supervisor).json() == {"fault": 1, "new": True}
+    assert thiqa_reports(supervisor).json() == {"fault": 1, "new": False}
+    assert thiqa_reports(supervisor, subject="machine").json() == {"fault": 2, "new": True}
+    assert thiqa_reports(supervisor, machine="Pump 8").json() == {"fault": 3, "new": True}
+    fault = supervisor.get("/faults/1").json()
+    assert (fault["reported_by"], fault["priority"], fault["checked_by_person"]) == ("Thiqa", "high", 0)
 
 
-def test_machines_are_not_mixed(supervisor):
-    for machine in ["Pump 7", "Pump 8", "Pump 9"]:
-        send(supervisor, 90, machine=machine)
-    assert supervisor.get("/faults").json() == []
-
-
-def test_sensor_fault_becomes_urgent_when_it_gets_worse(supervisor):
-    send(supervisor, 85, 85, 85, 96, 97, 98)
-    faults = supervisor.get("/faults").json()
-    assert [f["priority"] for f in faults] == ["urgent"]
+def test_a_fault_becomes_urgent_when_it_gets_worse(supervisor):
+    thiqa_reports(supervisor)
+    thiqa_reports(supervisor, priority="urgent", description="Temperature is over its limit")
+    thiqa_reports(supervisor)  # a later, milder report does not lower it
+    fault = supervisor.get("/faults/1").json()
+    assert (fault["priority"], fault["checked_by_person"]) == ("urgent", 0)  # still nobody has looked at it
+    changes = supervisor.get("/faults/1").json()["changes"]
+    assert [(c["username"], c["new_value"], c["reason"]) for c in changes] == [
+        ("Thiqa", "urgent", "Temperature is over its limit")]
 
 
 def test_a_persons_report_does_not_hide_an_alarm(supervisor):
     add_fault(supervisor, machine="Pump 7", location="Hall B", description="Broken light")
-    send(supervisor, 85, 85, 85)
-    assert len(supervisor.get("/faults").json()) == 2
+    assert thiqa_reports(supervisor).json() == {"fault": 2, "new": True}
 
 
-def test_sensor_opens_a_new_fault_if_the_problem_returns(supervisor):
-    send(supervisor, 85, 85, 85)
+def test_thiqa_opens_a_new_fault_if_the_problem_returns(supervisor):
+    thiqa_reports(supervisor)
     change(supervisor, 1, "in_progress")
     change(supervisor, 1, "done")
-    send(supervisor, 50, 85, 85, 85)
-    assert len(supervisor.get("/faults").json()) == 2
+    assert thiqa_reports(supervisor).json() == {"fault": 2, "new": True}
 
 
-def test_vibration_has_its_own_fault(supervisor):
-    send(supervisor, 85, 85, 85, vibration=12)
-    assert {f["sensor"] for f in supervisor.get("/faults").json()} == {"temperature", "vibration"}
-
-
-def test_thiqa_opens_one_fault_for_each_subject(supervisor):
-    headers = {"X-Sensor-Key": open("sensor_key.txt").read()}
-    report = {"machine": "Pump 9", "location": "Hall C", "subject": "temperature",
-              "description": "Do not trust the temperature sensor", "priority": "high"}
-
-    def report_it(**changes):
-        return supervisor.post("/thiqa-reports", json={**report, **changes}, headers=headers).json()
-
-    assert report_it() == {"fault": 1, "new": True}
-    assert report_it(priority="urgent") == {"fault": 1, "new": False}
-    assert report_it(subject="machine") == {"fault": 2, "new": True}
-    fault = supervisor.get("/faults/1").json()
-    assert (fault["reported_by"], fault["priority"], fault["checked_by_person"]) == ("Thiqa", "urgent", 0)
-    assert supervisor.post("/thiqa-reports", json=report).status_code == 401
-
-
-def test_readings_need_the_sensor_key(supervisor):
-    assert send(supervisor, 85, key="wrong").status_code == 401
-    assert supervisor.post("/readings", json={"machine": "x", "temperature": 1, "vibration": 1}).status_code == 401
+def test_reports_need_the_sensor_key(supervisor):
+    assert thiqa_reports(supervisor, key="wrong").status_code == 401
+    assert supervisor.post("/thiqa-reports", json={}).status_code == 401
     assert TestClient(app).get("/machines").status_code == 401
 
 
@@ -281,30 +250,22 @@ def test_machine_state_follows_the_repair(supervisor):
     change(supervisor, 1, "in_progress")
     assert machine_states(supervisor) == {"Lathe 2": "under_repair"}
     change(supervisor, 1, "done")
-    assert machine_states(supervisor) == {"Lathe 2": "no_open_faults"}
-
-
-def test_machine_state_from_its_sensor(supervisor):
-    send(supervisor, 60)
-    assert machine_states(supervisor) == {"Pump 7": "normal"}
-    send(supervisor, 85)
-    assert machine_states(supervisor) == {"Pump 7": "over_limit"}
-    send(supervisor, 85, 85)
-    assert machine_states(supervisor) == {"Pump 7": "needs_repair"}
+    assert machine_states(supervisor) == {}  # nothing is wrong with it any more
 
 
 def test_machine_that_needs_someone_comes_first(supervisor):
-    send(supervisor, 60, machine="Compressor 1")
+    thiqa_reports(supervisor)
     add_fault(supervisor, machine_stopped=True)
-    assert list(machine_states(supervisor)) == ["Lathe 2", "Compressor 1"]
+    assert machine_states(supervisor) == {"Lathe 2": "stopped", "Pump 7": "needs_repair"}
+    assert list(machine_states(supervisor)) == ["Lathe 2", "Pump 7"]
 
 
-def test_reports_and_sensor_of_one_machine_are_joined(supervisor):
-    send(supervisor, 60)
-    add_fault(supervisor, machine="pump number 7", location="")
+def test_reports_of_one_machine_are_joined(supervisor):
+    thiqa_reports(supervisor)
+    fault = {"machine": "pump number 7", "description": "Noise", "injuries": False, "damage": False}
+    supervisor.post("/faults?is_new=true", json=fault)
     rows = supervisor.get("/machines").json()
-    assert [(r["machine"], r["location"], r["open_orders"], r["reading"]["temperature"]) for r in rows] == [
-        ("Pump 7", "Hall B", [1], 60)]
+    assert [(row["machine"], row["location"], row["open_orders"]) for row in rows] == [("Pump 7", "Hall B", [1, 2])]
 
 
 def test_same_name_in_two_places_is_two_machines(supervisor):
@@ -379,11 +340,12 @@ def test_reporter_can_add_an_injury_but_not_remove_it(supervisor):
     assert correct(supervisor).json()["injuries"] == 0
 
 
-def test_history_of_joined_and_sensor_changes(supervisor):
-    send(supervisor, 85, 85, 85, 96, 97, 98)
+def test_history_of_joined_and_thiqa_changes(supervisor):
+    thiqa_reports(supervisor)
+    thiqa_reports(supervisor, priority="urgent")
     report = {"machine": "Pump 7", "description": "Hot", "injuries": True, "damage": False}
     supervisor.post("/faults/1/confirm", json=report)
-    assert history(supervisor) == [("Sensor", "priority", "high", "urgent"), ("boss", "injuries", 0, 1)]
+    assert history(supervisor) == [("Thiqa", "priority", "high", "urgent"), ("boss", "injuries", 0, 1)]
 
 
 # --- Passwords ---

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 import auth
 import machines
-import sensors
+import thiqa
 from auth import current_user, require_role
 from db import create_tables, get_db
 from duplicates import find_similar
@@ -26,7 +26,7 @@ SELECT_FAULTS = """
         WHERE fault_id = faults.id AND username != reported_by
     ) AS also_reported_by, (
         EXISTS (SELECT 1 FROM confirmations WHERE fault_id = faults.id)
-        OR EXISTS (SELECT 1 FROM changes WHERE fault_id = faults.id AND reason != '')
+        OR EXISTS (SELECT 1 FROM changes WHERE fault_id = faults.id AND user_id IS NOT NULL AND reason != '')
     ) AS checked_by_person
     FROM faults
 """
@@ -35,13 +35,13 @@ SELECT_FAULTS = """
 @asynccontextmanager
 async def lifespan(app):
     create_tables()
-    sensors.create_key()
+    thiqa.create_key()
     yield
 
 
 app = FastAPI(title="Sanad", lifespan=lifespan)
 app.include_router(auth.router)
-app.include_router(sensors.router)
+app.include_router(thiqa.router)
 app.include_router(machines.router)
 
 
