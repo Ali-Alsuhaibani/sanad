@@ -6,7 +6,29 @@
 
 A web app for reporting machine faults in a factory and tracking each repair. A worker can write or say what happened in Arabic or English, and the app fills in the form for them to check.
 
-![Dashboard](dashboard.png)
+![The work orders, with the most urgent first](pictures/work-orders.png)
+
+## From a report to a finished repair
+
+**1. Someone reports a fault in their own words.** The example says: "Pump number 3 in the factory stopped, and a worker was hurt." Sanad fills in the yellow fields. The report does not mention property damage, so that question stays empty for the person to answer.
+
+<img src="pictures/report.png" alt="An Arabic report, and the form that Sanad filled in from it" width="640">
+
+**2. Sanad checks if the fault is already known.** If the machine has an open order, the person says if it is the same fault. This helps to keep one order for each problem.
+
+<img src="pictures/same-fault.png" alt="Sanad asks if this is the same fault as an open order" width="420">
+
+**3. A technician repairs it, and every change is kept.** The history shows who changed what, when and why.
+
+<img src="pictures/history.png" alt="An order with its details and its history" width="640">
+
+**4. Everyone can see which machines have a problem.** The stopped ones stand out.
+
+![The machines with open faults, and their state](pictures/machines.png)
+
+The pages also fit a screen as small as a phone:
+
+![Three pages at the size of a phone](pictures/phone.png)
 
 ## Requirements
 
@@ -32,7 +54,9 @@ A web app for reporting machine faults in a factory and tracking each repair. A 
 | Correct a report | Own, while new | Own, while new | Any |
 | Add accounts, and edit or deactivate them | No | No | Yes |
 
-![The history of a report](history.png)
+The supervisor adds people and gives each one a role:
+
+![The team accounts](pictures/team.png)
 
 ## Design
 
@@ -60,6 +84,7 @@ flowchart LR
 | `db.py` | Database tables |
 | `index.html`, `login.html`, `connect.html`, `logo.svg`, `icon.svg` | Pages, logo and browser tab icon |
 | `static/` | The style, script, icons and fonts of the pages |
+| `pictures/` | The pictures on this page |
 | `test_main.py` | Tests |
 
 Passwords are stored as salted scrypt hashes, and session tokens as SHA-256 hashes, so a stolen database cannot be used to log in directly. The session cookie is HttpOnly and SameSite=Strict.
