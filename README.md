@@ -12,15 +12,15 @@ A web app for reporting machine faults in a factory and tracking each repair. A 
 
 **1. Someone reports a fault in their own words.** The example says: "Pump number 3 in the factory stopped, and a worker was hurt." Sanad fills in the yellow fields. The report does not mention property damage, so that question stays empty for the person to answer.
 
-![An Arabic report, and the form that Sanad filled in from it](pictures/report.png)
+![An Arabic report, and the form that Sanad filled in from it](pictures/report-window.png)
 
 **2. Sanad checks if the fault is already known.** If the machine has an open order, the person says if it is the same fault. This helps to keep one order for each problem.
 
-![Sanad asks if this is the same fault as an open order](pictures/same-fault.png)
+![Sanad asks if this is the same fault as an open order](pictures/same-fault-window.png)
 
 **3. A technician repairs it, and every change is kept.** The history shows who changed what, when and why.
 
-![An order with its details and its history](pictures/history.png)
+![An order with its details and its history](pictures/order-window.png)
 
 **4. Everyone can see which machines have a problem.** The stopped ones stand out.
 
