@@ -20,7 +20,8 @@ A web app for reporting machine faults in a factory and tracking each repair. A 
 - Five wrong passwords lock the username for 15 minutes.
 - If the machine already has an open fault, the app shows it and asks if it is the same one. Joining a report never removes an injury or lowers the priority.
 - [Thiqa](https://github.com/Ali-Alsuhaibani/thiqa) watches the machines and their sensors, and opens faults here without a person. The same problem is never opened twice, and if it gets worse, the fault becomes urgent.
-- The dashboard shows every machine that has an open fault, with its state. The ones that need someone come first.
+- The **Machines** page shows every machine that has an open fault, with its state. The ones that need someone come first.
+- The orders can be searched, and filtered to the urgent ones, the stopped machines or the open repairs.
 - A fault moves only from `new` to `in_progress` to `done`.
 
 | | Technician | Engineer | Supervisor |
@@ -58,6 +59,7 @@ flowchart LR
 | `duplicates.py` | Finds open faults that may be the same |
 | `db.py` | Database tables |
 | `index.html`, `login.html`, `connect.html`, `logo.svg`, `icon.svg` | Pages, logo and browser tab icon |
+| `static/` | The style, script, icons and fonts of the pages |
 | `test_main.py` | Tests |
 
 Passwords are stored as salted scrypt hashes, and session tokens as SHA-256 hashes, so a stolen database cannot be used to log in directly. The session cookie is HttpOnly and SameSite=Strict.
@@ -130,3 +132,7 @@ The tests cover the fault rules, reports from Thiqa, machine states, duplicate r
 - The dashboard finds duplicates by machine name and location, so it misses the same machine written in Arabic and in English. Claude is told to check for this.
 - Anyone who knows a username can lock it by trying wrong passwords. A supervisor can unlock a team member by setting a new password.
 - There is no HTTPS, so it should only run on your own computer.
+
+## Credits
+
+The font is [IBM Plex Sans](https://github.com/IBM/plex) (SIL Open Font License), and most icons are from [Lucide](https://lucide.dev) (ISC License). Both licenses are in the `static` folder.

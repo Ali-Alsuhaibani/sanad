@@ -5,577 +5,171 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sanad - Maintenance work orders</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<style>
-:root{--bg:#dfe4e8;--steel:#1f3342;--ink:#14212b;--soft:#3f4f5b;--line:#8a99a5;--new:#c8372d;--in_progress:#e8a400;--done:#2e7d55}
-*{box-sizing:border-box}
-[hidden]{display:none!important}
-body{margin:0;text-align:center;font:20px/1.5 "Segoe UI",Tahoma,sans-serif;background:var(--bg);color:var(--ink)}
-.wrap{max-width:1140px;margin:auto;padding:0 20px}
-header{background:var(--steel);color:#fff;padding:18px 0}
-header .wrap{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
-header::after{content:"";display:block;height:12px;margin:18px 0 -18px;background:repeating-linear-gradient(45deg,#f2b705 0 14px,#14212b 14px 28px)}
-h1{margin:0;font-size:32px;line-height:1.2}
-#brand{display:flex;gap:16px;align-items:center;text-align:left}
-.user{display:grid;gap:12px;border-top:1px solid var(--bg);padding-top:12px}
-.user .row{justify-content:space-between}
-.off{color:var(--soft);text-decoration:line-through}
-.edit{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
-header .wrap{max-width:1300px}
-#who{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center}
-h2{margin:0;font-size:24px}
-input,select,textarea,button{font:inherit;border-radius:4px;padding:10px 14px}
-input,select,textarea{width:100%;text-align:center;border:1px solid var(--line);background:#fff;color:var(--ink)}
-input[type=radio]{width:22px;height:22px;margin:0 6px 0 0;vertical-align:-3px}
-button{border:0;cursor:pointer;font-weight:600;background:var(--steel);color:#fff}
-button.main{background:#f2b705;color:var(--ink)}
-button.plain{background:#fff;color:var(--ink)}
-a.button{padding:10px 14px;border-radius:4px;background:#fff;color:var(--ink);font-weight:600;text-decoration:none}
-button:disabled{opacity:.6;cursor:default}
-button.live{background:#b3261e}
-:focus-visible{outline:3px solid #4aa3df;outline-offset:2px}
-.panel{background:#fff;border-radius:6px;padding:20px;margin-top:20px;display:grid;gap:16px}
-.row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center}
-.row select{width:auto}
-#text{min-height:110px;resize:vertical;font-size:21px}
-.note{margin:0;font-size:17px;color:var(--soft);min-height:1.5em}
-#form,#userForm{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
-#form{border-top:2px solid var(--bg);padding-top:16px}
-label{display:grid;gap:4px;align-content:start;font-weight:600;font-size:18px}
-.wide{grid-column:1/-1}
-fieldset{border:1px solid var(--line);border-radius:4px;margin:0;padding:8px 12px 12px;display:grid;gap:10px;align-content:start}
-legend{font-weight:600;font-size:18px;padding:0 8px;margin:auto}
-fieldset .row{gap:28px}
-fieldset .row label{display:block}
-.filled{background:#fff6d6}
-#board{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;padding-top:24px;padding-bottom:40px}
-#board h2{display:flex;flex-direction:column;margin-bottom:12px;padding-bottom:8px;border-bottom:4px solid var(--c)}
-#board h2 span{font-size:44px;line-height:1.2;color:var(--c)}
-article{background:#fff;border-left:8px solid var(--c);border-radius:4px;padding:14px;margin-bottom:10px;display:grid;gap:8px;justify-items:center;overflow-wrap:anywhere}
-article>*{max-width:100%}
-article b{font-size:24px}
-article p{margin:0;font-size:21px}
-article small{font-size:17px;color:var(--soft)}
-article select{width:auto;padding:4px 10px;font-size:17px}
-.tags{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
-.tag{border-radius:4px;padding:2px 12px;font-size:17px;font-weight:700;color:#fff;background:#55636e}
-.tag.urgent,.tag.alarm{background:#b3261e}.tag.high{background:#a84300}.tag.medium{background:#2b6286}
-#offline{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);z-index:5;margin:0;padding:12px 20px;border-radius:4px;background:#b3261e;color:#fff;font-weight:600;text-align:center}
-#machines{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
-.machine{--s:#55636e;border:1px solid var(--line);border-top:8px solid var(--s);border-radius:4px;padding:12px;display:grid;gap:6px;align-content:start;overflow-wrap:anywhere}
-.machine .state{font-weight:700;color:var(--s)}
-.machine .tags button{padding:4px 12px;font-size:17px}
-.stopped{--s:#b3261e}.needs_repair{--s:#a84300}.under_repair{--s:#8a6100}
-.machine b{font-size:22px}
-.machine small{font-size:17px;color:var(--soft)}
-#team{margin:0 0 40px}
-#users{display:grid;gap:12px}
-dialog{border:0;border-radius:6px;padding:24px;width:min(560px,calc(100% - 32px));max-height:85vh;overflow:auto;color:var(--ink)}
-dl{margin:16px 0;display:grid;grid-template-columns:auto 1fr;border-top:1px solid var(--bg)}
-dt,dd{margin:0;padding:8px;border-bottom:1px solid var(--bg);overflow-wrap:anywhere}
-dt{font-weight:600}
-.stack{display:grid;gap:14px;margin-bottom:16px}
-#history{margin-bottom:16px}
-#history .user{gap:4px}
-#history small{font-size:17px;color:var(--soft)}
-dialog h3{margin:0 0 8px;font-size:20px}
-dialog::backdrop{background:#14212bb3}
-dialog p{margin:8px 0 16px}
-dialog .user{overflow-wrap:anywhere;padding-bottom:16px}
-dialog .plain,.outline{border:1px solid var(--line)}
-.empty{color:var(--soft);padding:20px}
-</style>
+<link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header><div class="wrap">
-  <div id="brand"><img src="/logo.svg" alt="Sanad سند" width="104" height="104"><h1>Maintenance work orders</h1></div>
-  <div id="who"><span id="name"></span><a class="button" id="thiqaLink" href="#">Open Thiqa</a><button class="plain" id="changePassword">Change password</button><button class="plain" id="logout">Log out</button></div>
-</div></header>
+<header id="side">
+  <div id="brand"><img src="/logo.svg" alt="Sanad سند" width="92" height="92"><span>Maintenance<br>work orders</span></div>
+  <div class="stripe"></div>
+  <nav aria-label="Main">
+    <h2>Maintenance</h2>
+    <a href="#orders"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#orders"/></svg>Work orders<span class="count" id="orderCount"></span></a>
+    <a href="#machines"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#machines"/></svg>Machines<span class="count" id="machineCount"></span></a>
+    <a href="#team" id="teamLink" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#team"/></svg>Team accounts</a>
+    <h2>Account</h2>
+    <button id="changePassword"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#key"/></svg>Change password</button>
+    <button id="logout"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#logout"/></svg>Log out</button>
+    <a href="#" id="thiqaLink"><img src="/static/thiqa.svg" alt="" width="32" height="32">Open Thiqa<svg class="icon" aria-hidden="true"><use href="/static/icons.svg#out"/></svg></a>
+  </nav>
+  <div id="person"></div>
+</header>
 
-<div class="wrap">
-  <section class="panel">
-    <h2>Report a fault</h2>
-    <textarea id="text" dir="auto" maxlength="3000" aria-label="Describe what happened" placeholder="Write or say what happened, and the form below fills itself in"></textarea>
-    <div class="row">
-      <select id="lang" aria-label="Speech language"><option value="ar-SA">العربية</option><option value="en-US">English</option></select>
-      <button type="button" id="mic">Speak</button>
-      <button type="button" id="fill" class="main">Fill the form</button>
+<main>
+  <p id="offline" role="alert" hidden>Sanad is not answering, so this page may be out of date. Trying again.</p>
+  <div class="band"><h1 id="title">Work orders</h1><button class="main big" id="newReport"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#plus"/></svg>Report a fault</button></div>
+
+  <div class="view" data-view="orders">
+    <div id="stats">
+      <button data-filter="open"><i><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#orders"/></svg></i><span><b></b>Open orders</span></button>
+      <button data-filter="urgent"><i><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#warning"/></svg></i><span><b></b>Urgent</span></button>
+      <button data-filter="stopped"><i><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#stopped"/></svg></i><span><b></b>Machine stopped</span></button>
+      <button data-filter="repair"><i><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#wrench"/></svg></i><span><b></b>Under repair</span></button>
     </div>
-    <p class="note" id="note" role="status">Or skip this and fill the form yourself.</p>
+    <section class="card">
+      <div id="tools">
+        <div class="row"><button id="showOpen">Open</button><button id="showDone">Done</button></div>
+        <label id="find"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#search"/></svg><input type="search" id="search" dir="auto" aria-label="Search orders" placeholder="Search machine or fault"></label>
+      </div>
+      <table id="table">
+        <thead><tr><th scope="col">Order</th><th scope="col">Machine</th><th scope="col">Fault</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col" id="lastColumn">Next step</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p class="empty" id="noOrders" hidden></p>
+    </section>
+  </div>
 
+  <div class="view" data-view="machines" hidden>
+    <div id="machineList"></div>
+    <p class="card empty" id="noMachines" hidden>No machine has an open fault.</p>
+  </div>
+
+  <div class="view" data-view="team" hidden>
+    <section class="card"><h2>Who can use Sanad</h2><div id="users"></div></section>
+    <section class="card">
+      <h2><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#adduser"/></svg>Add an account</h2>
+      <form id="userForm" class="stack">
+        <label>Username <input name="username" autocomplete="off" maxlength="50" required></label>
+        <label>Password <input name="password" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters" required></label>
+        <fieldset><legend>Role</legend>
+          <label class="role"><input type="radio" name="role" value="technician" checked><span><b><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#wrench"/></svg>Technician</b>Reports faults and repairs them.</span></label>
+          <label class="role"><input type="radio" name="role" value="engineer"><span><b><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#engineer"/></svg>Engineer</b>Also changes the priority of an order.</span></label>
+          <label class="role"><input type="radio" name="role" value="supervisor"><span><b><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#supervisor"/></svg>Supervisor</b>Also corrects any report and manages accounts.</span></label>
+        </fieldset>
+        <p class="error" role="alert"></p>
+        <button class="main big">Add account</button>
+      </form>
+    </section>
+  </div>
+</main>
+
+<dialog id="report" class="large" aria-labelledby="reportTitle">
+  <div class="band"><h2 id="reportTitle"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#wrench"/></svg>Report a fault</h2><button class="x" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#close"/></svg></button></div>
+  <div class="body">
+    <label>Write it or say it, in your own words <textarea id="text" dir="auto" rows="2" maxlength="3000" autofocus></textarea></label>
+    <div class="row">
+      <button type="button" class="dark" id="mic"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#mic"/></svg><span>Speak</span></button>
+      <select id="lang" aria-label="Speech language"><option value="ar-SA">العربية</option><option value="en-US">English</option></select>
+      <button type="button" class="main" id="fill"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#fill"/></svg>Fill the form</button>
+    </div>
+    <p class="note" id="note" role="status"></p>
     <form id="form">
-      <label>Machine <input name="machine" dir="auto" maxlength="100" required></label>
-      <label>Location <input name="location" dir="auto" maxlength="100" placeholder="Optional"></label>
-      <label>Priority <select name="priority">
-        <option value="urgent">Urgent</option><option value="high">High</option>
-        <option value="medium" selected>Medium</option><option value="low">Low</option>
-      </select></label>
-      <label class="wide">What is the fault? <textarea name="description" dir="auto" rows="2" maxlength="3000" required></textarea></label>
-      <fieldset><legend>Has the machine stopped?</legend><div class="row">
-        <label><input type="radio" name="machine_stopped" value="true" required>Yes</label>
-        <label><input type="radio" name="machine_stopped" value="false">No</label></div>
-      </fieldset>
-      <fieldset><legend>Is anyone injured?</legend><div class="row">
-        <label><input type="radio" name="injuries" value="true" required>Yes</label>
-        <label><input type="radio" name="injuries" value="false">No</label></div>
-        <input name="injury_details" dir="auto" maxlength="1000" placeholder="Who, and what injury?" aria-label="Injury details" hidden>
-      </fieldset>
-      <fieldset><legend>Is there property damage?</legend><div class="row">
-        <label><input type="radio" name="damage" value="true" required>Yes</label>
-        <label><input type="radio" name="damage" value="false">No</label></div>
-        <input name="damage_details" dir="auto" maxlength="1000" placeholder="What is damaged?" aria-label="Damage details" hidden>
-      </fieldset>
-      <div class="wide"><button class="main">Send report</button></div>
+      <div class="fields">
+        <label>Machine <input name="machine" dir="auto" maxlength="100" required></label>
+        <label>Location <input name="location" dir="auto" maxlength="100" placeholder="Optional"></label>
+        <label>Priority <select name="priority">
+          <option value="urgent">Urgent</option><option value="high">High</option>
+          <option value="medium" selected>Medium</option><option value="low">Low</option>
+        </select></label>
+      </div>
+      <label>What is the fault? <textarea name="description" dir="auto" rows="1" maxlength="3000" required></textarea></label>
+      <div class="fields">
+        <fieldset><legend><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#stopped"/></svg>Has the machine stopped?</legend><div class="yesno">
+          <label><input type="radio" name="machine_stopped" value="true" required>Yes</label>
+          <label><input type="radio" name="machine_stopped" value="false">No</label></div>
+        </fieldset>
+        <fieldset><legend><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#injury"/></svg>Is anyone injured?</legend><div class="yesno">
+          <label><input type="radio" name="injuries" value="true" required>Yes</label>
+          <label><input type="radio" name="injuries" value="false">No</label></div>
+        </fieldset>
+        <fieldset><legend><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#damage"/></svg>Any property damage?</legend><div class="yesno">
+          <label><input type="radio" name="damage" value="true" required>Yes</label>
+          <label><input type="radio" name="damage" value="false">No</label></div>
+        </fieldset>
+      </div>
+      <label id="injuryDetails" hidden>Who is injured, and how? <input name="injury_details" dir="auto" maxlength="1000"></label>
+      <label id="damageDetails" hidden>What is damaged? <input name="damage_details" dir="auto" maxlength="1000"></label>
+      <p class="error" role="alert"></p>
+      <div class="end"><p id="alwaysUrgent" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#warning"/></svg>An injury is always urgent.</p><button class="main big"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#send"/></svg>Send report</button></div>
     </form>
-  </section>
-</div>
-<p id="offline" role="alert" hidden>Sanad is not answering, so this page may be out of date. Trying again.</p>
-<div class="wrap"><section class="panel" id="machinesPanel" hidden>
-  <h2>Machines with open faults</h2>
-  <div id="machines"></div>
-</section></div>
-<main class="wrap" id="board"></main>
-<div class="wrap">
-  <section class="panel" id="team" hidden>
-    <h2>Team accounts</h2>
-    <div id="users"></div>
-    <form id="userForm">
-      <label>Username <input name="username" autocomplete="off" maxlength="50" required></label>
-      <label>Password <input name="password" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters" required></label>
-      <label>Role <select name="role"><option value="technician">Technician</option><option value="engineer">Engineer</option><option value="supervisor">Supervisor</option></select></label>
-      <div class="wide"><button>Add account</button></div>
-    </form>
-  </section>
-</div>
-
-<dialog id="duplicate" aria-labelledby="dupTitle">
-  <h2 id="dupTitle">Is this the same fault?</h2>
-  <p>This machine already has an open report.</p>
-  <div id="similar"></div>
-  <div class="row"><button id="sendNew">Different fault, send as new</button><button class="plain" id="cancelSend">Cancel</button></div>
+  </div>
 </dialog>
-<dialog id="details" aria-labelledby="detailsTitle">
-  <h2 id="detailsTitle"></h2>
-  <dl id="facts"></dl>
-  <div id="joined"></div>
-  <div id="history"></div>
-  <form id="correctForm" class="stack" hidden>
+
+<dialog id="same" aria-labelledby="sameTitle">
+  <div class="band"><h2 id="sameTitle">Is this the same fault?</h2><button class="x" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#close"/></svg></button></div>
+  <div class="body">
+    <p>This machine already has an open order.</p>
+    <div id="similar"></div>
+    <p class="error" role="alert"></p>
+    <div class="end"><button id="sendNew">Different fault, send as new</button></div>
+  </div>
+</dialog>
+
+<dialog id="order" class="large" aria-labelledby="orderTitle">
+  <div class="band"><h2 id="orderTitle"></h2><button class="x" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#close"/></svg></button></div>
+  <div class="body" id="about"></div>
+  <form class="body" id="correct" hidden>
     <h3>Correct this report</h3>
-    <label>Machine <input name="machine" dir="auto" maxlength="100" required></label>
-    <label>Location <input name="location" dir="auto" maxlength="100"></label>
+    <div class="fields two">
+      <label>Machine <input name="machine" dir="auto" maxlength="100" required></label>
+      <label>Location <input name="location" dir="auto" maxlength="100"></label>
+    </div>
     <label>Fault <textarea name="description" dir="auto" rows="3" maxlength="3000" required></textarea></label>
-    <label>Machine stopped <select name="machine_stopped"><option value="true">Yes</option><option value="false">No</option></select></label>
-    <label>Injuries <select name="injuries"><option value="true">Yes</option><option value="false">No</option></select></label>
+    <div class="fields">
+      <label>Machine stopped <select name="machine_stopped"><option value="true">Yes</option><option value="false">No</option></select></label>
+      <label>Injuries <select name="injuries"><option value="true">Yes</option><option value="false">No</option></select></label>
+      <label>Property damage <select name="damage"><option value="true">Yes</option><option value="false">No</option></select></label>
+    </div>
     <p class="note" id="injuryNote" hidden>Only a supervisor can remove an injury.</p>
     <label>Injury details <input name="injury_details" dir="auto" maxlength="1000"></label>
-    <label>Property damage <select name="damage"><option value="true">Yes</option><option value="false">No</option></select></label>
     <label>Damage details <input name="damage_details" dir="auto" maxlength="1000"></label>
     <label>Why is it changed? <input name="reason" dir="auto" minlength="3" maxlength="500" required></label>
-    <button class="main">Save correction</button>
+    <p class="error" role="alert"></p>
+    <div class="end"><button type="button" id="cancelCorrect">Cancel</button><button class="main">Save correction</button></div>
   </form>
-  <div class="row"><button id="correct" class="plain" hidden>Correct this report</button><button id="closeDetails">Close</button></div>
 </dialog>
-<dialog id="passwordDialog" aria-labelledby="passwordTitle">
-  <h2 id="passwordTitle">Change password</h2>
-  <p>You stay logged in here, and are logged out everywhere else.</p>
-  <form id="passwordForm" class="stack">
+
+<dialog id="password" aria-labelledby="passwordTitle">
+  <div class="band"><h2 id="passwordTitle">Change password</h2><button class="x" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#close"/></svg></button></div>
+  <form class="body" id="passwordForm">
+    <p>You stay logged in here, and are logged out everywhere else.</p>
     <label>Current password <input name="current" type="password" autocomplete="current-password" required></label>
     <label>New password <input name="new" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters" required></label>
-    <button class="main">Save password</button>
-    <button type="button" class="plain" id="cancelPassword">Cancel</button>
+    <p class="error" role="alert"></p>
+    <div class="end"><button class="main">Save password</button></div>
   </form>
 </dialog>
-<template id="editUser"><form class="edit">
-  <label>Username <input name="username" autocomplete="off" maxlength="50" required></label>
-  <label>New password <input name="password" type="password" autocomplete="new-password" minlength="8" placeholder="Leave empty to keep it"></label>
-  <label>Role <select name="role"><option value="technician">Technician</option><option value="engineer">Engineer</option></select></label>
-  <div class="wide row" style="justify-content:center"><button class="main">Save changes</button><button type="button" class="toggle"></button></div>
+
+<p id="toast" role="status" popover="manual"></p>
+
+<template id="editUser"><form class="stack">
+  <div class="fields">
+    <label>Username <input name="username" autocomplete="off" maxlength="50" required></label>
+    <label>New password <input name="password" type="password" autocomplete="new-password" minlength="8" placeholder="Empty to keep it"></label>
+    <label>Role <select name="role"><option value="technician">Technician</option><option value="engineer">Engineer</option></select></label>
+  </div>
+  <p class="error" role="alert"></p>
+  <div class="end"><button class="dark">Save changes</button><button type="button" class="toggle"></button></div>
 </form></template>
-<script>
-const $ = id => document.getElementById(id);
-const form = $("form");
-const lanes = {new: "New", in_progress: "In progress", done: "Done"};
-const next = {new: ["in_progress", "Start repair"], in_progress: ["done", "Mark done"]};
-const priorities = {urgent: "Urgent", high: "High", medium: "Medium", low: "Low"};
-let me;
-
-function el(tag, text, parent, className = "") {
-  const node = document.createElement(tag);
-  node.textContent = text;  // user text never runs as HTML
-  node.className = className;
-  parent.append(node);
-  return node;
-}
-
-// Calls the API. Returns null after showing the problem if it fails.
-async function api(url, method = "GET", body, onConflict) {
-  const res = await fetch(url, {method, headers: {"Content-Type": "application/json"}, body: body && JSON.stringify(body),
-    // One request without an answer must not stop the page from refreshing
-    signal: method === "GET" ? AbortSignal.timeout(8000) : undefined});
-  if (res.status === 401) { location.href = "/login"; return null; }
-  const data = await res.json().catch(() => ({}));
-  if (res.ok) return data;
-  if (res.status === 409 && onConflict) { onConflict(data.detail); return null; }
-  alert(typeof data.detail === "string" ? data.detail : "This was not saved. Check the form and try again.");
-  return null;
-}
-
-function timeAgo(utc) {
-  const minutes = Math.floor((Date.now() - new Date(utc.replace(" ", "T") + "Z")) / 60000);
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return minutes + " min ago";
-  if (minutes < 1440) return Math.floor(minutes / 60) + " h ago";
-  return Math.floor(minutes / 1440) + " d ago";
-}
-
-// --- Machines ---
-const states = {stopped: "Stopped", needs_repair: "Needs repair", under_repair: "Under repair"};
-
-async function loadMachines() {
-  const machines = await api("/machines");
-  if (!machines) return;
-  const focused = $("machines").contains(document.activeElement) && document.activeElement.dataset.order;
-  $("machinesPanel").hidden = !machines.length;
-  $("machines").replaceChildren();
-  for (const m of machines) {
-    const box = el("div", "", $("machines"), "machine " + m.state);
-    el("b", m.machine, box).dir = "auto";
-    if (m.location) el("small", m.location, box).dir = "auto";
-    const text = m.state === "under_repair" && m.machine_stopped ? "Stopped, under repair" : states[m.state];
-    el("span", text, box, "state");
-    const orders = el("div", "", box, "tags");
-    for (const id of m.open_orders) {
-      const button = el("button", "Order #" + id, orders, "plain outline");
-      button.dataset.order = id;
-      button.onclick = () => showDetailsOf(id);
-      if (focused === String(id)) button.focus({preventScroll: true});
-    }
-  }
-}
-
-// --- Board ---
-let shown = "";
-async function load() {
-  const faults = await api("/faults");
-  if (!faults) return;
-  shown = JSON.stringify(faults);
-  loadMachines();
-  const board = $("board");
-  board.replaceChildren();
-  for (const [status, title] of Object.entries(lanes)) {
-    const lane = el("section", "", board);
-    lane.style.setProperty("--c", `var(--${status})`);
-    const items = faults.filter(f => f.status === status);
-    el("span", items.length, el("h2", title, lane));
-    if (!items.length) el("div", "No faults here", lane, "empty");
-    for (const f of items) drawCard(f, lane);
-  }
-}
-
-function drawCard(f, lane) {
-  const card = el("article", "", lane);
-  const tags = el("div", "", card, "tags");
-  el("span", priorities[f.priority], tags, "tag " + f.priority);
-  if (f.injuries) el("span", "Injury", tags, "tag alarm");
-  if (f.damage) el("span", "Damage", tags, "tag");
-  if (f.sensor) el("span", "Sensor", tags, "tag");
-  if (f.machine_stopped) el("span", "Stopped", tags, "tag");
-  el("b", f.machine, card).dir = "auto";
-  el("p", f.description, card).dir = "auto";
-  if (f.location) el("small", "Location: " + f.location, card);
-  if (f.injury_details) el("small", "Injury: " + f.injury_details, card);
-  if (f.damage_details) el("small", "Damage: " + f.damage_details, card);
-  el("small", `Order #${f.id}, reported by ${f.reported_by}, ${timeAgo(f.created_at).toLowerCase()}`, card);
-  if (f.sensor && !f.checked_by_person && f.status !== "done") el("small", "Opened automatically. Check that nobody is hurt.", card);
-  if (f.also_reported_by) el("small", "Also reported by " + f.also_reported_by.replaceAll(",", ", "), card);
-  if (f.assigned_to) el("small", "Repair by: " + f.assigned_to, card);
-
-  const details = el("button", "Details", card, "plain outline");
-  details.setAttribute("aria-label", "Details of order #" + f.id);
-  details.onclick = () => showDetailsOf(f.id);
-
-  if (["engineer", "supervisor"].includes(me.role) && f.status !== "done" && !f.injuries) {
-    const select = el("select", "", card);
-    select.setAttribute("aria-label", "Change priority");
-    for (const [value, label] of Object.entries(priorities)) select.add(new Option(label + " priority", value));
-    select.value = f.priority;
-    select.onchange = async () => { await api(`/faults/${f.id}/priority`, "PATCH", {priority: select.value}); load(); };
-  }
-  if (f.injuries && f.status !== "done") el("small", "Priority locked: injury reported", card);
-  if (next[f.status]) {
-    const [status, label] = next[f.status];
-    el("button", label, card).onclick = async () => { await api("/faults/" + f.id, "PATCH", {status}); load(); };
-  }
-}
-
-// Every field, so "No" and "Not given" are never confused with a hidden field
-async function showDetailsOf(id) {
-  const f = await api("/faults/" + id);
-  if (!f) return;
-  // A sensor cannot see people or damage, so its "no" means "not known"
-  const unknown = f.sensor && !f.checked_by_person;
-  const yesNo = value => value ? "Yes" : unknown ? "Not known, opened automatically" : "No";
-  const time = utc => new Date(utc.replace(" ", "T") + "Z").toLocaleString("en-GB", {dateStyle: "medium", timeStyle: "short"});
-  const facts = {
-    "Machine": f.machine,
-    "Location": f.location,
-    "Fault": f.description,
-    "Status": lanes[f.status],
-    "Priority": priorities[f.priority],
-    "Machine stopped": yesNo(f.machine_stopped),
-    "Injuries": yesNo(f.injuries),
-    ...(f.injuries && {"Injury details": f.injury_details}),
-    "Property damage": yesNo(f.damage),
-    ...(f.damage && {"Damage details": f.damage_details}),
-    "Reported by": f.reported_by,
-    "Reported at": time(f.created_at),
-    "Repair by": f.assigned_to || "Nobody yet",
-  };
-  $("detailsTitle").textContent = "Order #" + f.id;
-  $("facts").replaceChildren();
-  for (const [label, value] of Object.entries(facts)) {
-    el("dt", label, $("facts"));
-    el("dd", value || "Not given", $("facts")).dir = "auto";
-  }
-  $("joined").replaceChildren();
-  if (f.joined_reports.length) el("h3", "Added to this report", $("joined"));
-  for (const r of f.joined_reports) {
-    const box = el("div", "", $("joined"), "user");
-    el("span", r.description, box).dir = "auto";
-    el("small", `${r.username}, ${time(r.created_at)}`, box);
-  }
-  $("history").replaceChildren();
-  if (f.changes.length) el("h3", "History", $("history"));
-  for (const c of f.changes) {
-    const box = el("div", "", $("history"), "user");
-    // bdi keeps Arabic values from swapping sides around the arrow
-    const line = el("span", fieldNames[c.field] + ": ", box);
-    el("bdi", showValue(c.field, c.old_value), line);
-    line.append(" → ");
-    el("bdi", showValue(c.field, c.new_value), line);
-    if (c.reason) el("small", "Reason: " + c.reason, box);
-    el("small", `${c.username}, ${time(c.created_at)}`, box);
-  }
-
-  const correct = $("correctForm");
-  correct.hidden = true;
-  const supervisor = me.role === "supervisor";
-  $("correct").hidden = !supervisor && !(f.reported_by === me.username && f.status === "new");
-  $("correct").onclick = () => {
-    for (const key of ["machine", "location", "description", "injury_details", "damage_details"]) correct[key].value = f[key];
-    for (const key of yesNoFields) correct[key].value = String(Boolean(f[key]));
-    correct.reason.value = "";
-    const lockInjury = Boolean(f.injuries) && !supervisor;
-    correct.injuries.querySelector("[value=false]").disabled = lockInjury;
-    $("injuryNote").hidden = !lockInjury;
-    correct.hidden = false;
-    $("correct").hidden = true;
-    correct.scrollIntoView();
-  };
-  correct.onsubmit = async (e) => {
-    e.preventDefault();
-    const data = Object.fromEntries(new FormData(correct));
-    for (const key of yesNoFields) data[key] = data[key] === "true";
-    if (!await api(`/faults/${id}/correct`, "PATCH", data)) return;
-    await load();
-    showDetailsOf(id);
-  };
-  if (!$("details").open) $("details").showModal();
-}
-
-const yesNoFields = ["machine_stopped", "injuries", "damage"];
-const fieldNames = {
-  machine: "Machine", location: "Location", description: "Fault", status: "Status", priority: "Priority",
-  machine_stopped: "Machine stopped", injuries: "Injuries", injury_details: "Injury details",
-  damage: "Property damage", damage_details: "Damage details",
-};
-function showValue(field, value) {
-  if (yesNoFields.includes(field)) return value ? "Yes" : "No";
-  return lanes[value] && field === "status" ? lanes[value] : field === "priority" ? priorities[value] : value || "empty";
-}
-$("closeDetails").onclick = () => $("details").close();
-
-// New reports appear without refreshing. Redraw only if something changed,
-// so an open list or a focused button is not lost.
-async function refresh() {
-  try {
-    await loadMachines();
-    const faults = await api("/faults");
-    if (faults && JSON.stringify(faults) !== shown) await load();
-    $("offline").hidden = true;
-  } catch {
-    $("offline").hidden = false;  // try again on the next round
-  }
-  setTimeout(refresh, 3000);
-}
-
-// --- Form ---
-function showDetails() {
-  form.injury_details.hidden = form.injuries.value !== "true";
-  form.damage_details.hidden = form.damage.value !== "true";
-}
-
-function clearMarks() {
-  form.querySelectorAll(".filled").forEach(node => node.classList.remove("filled"));
-}
-
-form.onchange = showDetails;
-form.onsubmit = async (e) => {
-  e.preventDefault();
-  const data = Object.fromEntries(new FormData(form));
-  for (const key of ["machine_stopped", "injuries", "damage"]) data[key] = data[key] === "true";
-  if (!data.injuries) data.injury_details = "";
-  if (!data.damage) data.damage_details = "";
-  if (await api("/faults", "POST", data, detail => askIfSame(detail.similar, data))) reportSent();
-};
-
-// The machine already has an open fault: the person decides if it is the same one
-function askIfSame(similar, data) {
-  const list = $("similar");
-  list.replaceChildren();
-  for (const f of similar) {
-    const box = el("div", "", list, "user");
-    el("b", f.machine, box).dir = "auto";
-    el("span", f.description, box).dir = "auto";
-    el("small", `Order #${f.id}, reported by ${f.reported_by}, ${timeAgo(f.created_at).toLowerCase()}`, box);
-    el("button", "Same fault, add my report", box, "main").onclick = async () => {
-      $("duplicate").close();
-      if (await api(`/faults/${f.id}/confirm`, "POST", data)) reportSent("Added to order #" + f.id + ".");
-    };
-  }
-  $("sendNew").onclick = async () => {
-    $("duplicate").close();
-    if (await api("/faults?is_new=true", "POST", data)) reportSent();
-  };
-  $("duplicate").showModal();
-}
-$("cancelSend").onclick = () => $("duplicate").close();
-
-function reportSent(message = "Report sent.") {
-  form.reset();
-  $("text").value = "";
-  showDetails();
-  clearMarks();
-  $("note").textContent = message;
-  load();
-}
-
-async function fillForm() {
-  const text = $("text").value.trim();
-  if (!text) { $("note").textContent = "Write or say what happened first."; return; }
-  $("fill").disabled = true;
-  $("note").textContent = "Reading the report...";
-  const result = await api("/extract", "POST", {text});
-  $("fill").disabled = false;
-  if (!result) { $("note").textContent = "Could not read the report. Fill the form yourself."; return; }
-  clearMarks();
-  for (const [key, value] of Object.entries(result.fields)) {
-    if (value === null || value === "") continue;  // not mentioned: leave it to the person
-    form[key].value = String(value);
-    const target = form[key] instanceof RadioNodeList ? form[key][0].closest("fieldset") : form[key];
-    target.classList.add("filled");
-  }
-  showDetails();
-  $("note").textContent = (result.source === "ai" ? "Filled by AI." : "Filled by keyword rules.")
-    + " Check the yellow fields and answer the rest before sending.";
-}
-$("fill").onclick = fillForm;
-
-// --- Speech (Chrome and Edge) ---
-const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-let listening = null;
-if (!Speech) { $("mic").hidden = true; $("lang").hidden = true; }
-$("mic").onclick = () => {
-  if (listening) return listening.stop();
-  const before = $("text").value.trim();
-  let failed = false;
-  listening = new Speech();
-  listening.lang = $("lang").value;
-  listening.continuous = true;
-  listening.interimResults = true;
-  listening.onresult = (e) => {
-    const said = [...e.results].map(r => r[0].transcript.trim()).join(" ");
-    $("text").value = (before + " " + said).trim();
-  };
-  listening.onerror = (e) => {
-    failed = true;
-    $("note").textContent = e.error === "not-allowed"
-      ? "Allow the microphone in the browser, then try again."
-      : "Could not hear you. Try again, or write the report.";
-  };
-  listening.onend = () => {
-    listening = null;
-    $("mic").textContent = "Speak";
-    $("mic").classList.remove("live");
-    if (!failed && $("text").value.trim() !== before) fillForm();
-  };
-  listening.start();
-  $("mic").textContent = "Stop";
-  $("mic").classList.add("live");
-  $("note").textContent = "Listening. Press Stop when you finish.";
-};
-
-// --- Accounts ---
-async function loadUsers() {
-  const users = await api("/users");
-  if (!users) return;
-  $("users").replaceChildren();
-  for (const u of users) drawUser(u);
-}
-
-function drawUser(u) {
-  const box = el("div", "", $("users"), "user");
-  const row = el("div", "", box, "row");
-  el("span", `${u.username} (${u.role})${u.active ? "" : ", deactivated"}`, row, u.active ? "" : "off");
-  if (u.role === "supervisor") return;
-
-  const edit = el("button", "Edit", row);
-  edit.setAttribute("aria-label", "Edit " + u.username);
-  const editor = $("editUser").content.firstElementChild.cloneNode(true);
-  editor.hidden = true;
-  box.append(editor);
-  edit.onclick = () => { editor.hidden = !editor.hidden; edit.textContent = editor.hidden ? "Edit" : "Close"; };
-  editor.username.value = u.username;
-  editor.role.value = u.role;
-
-  const save = async (changes) => {
-    if (await api("/users/" + u.id, "PATCH", changes)) { loadUsers(); load(); }
-  };
-  editor.onsubmit = (e) => {
-    e.preventDefault();
-    const changes = {username: editor.username.value, role: editor.role.value};
-    if (editor.password.value) changes.password = editor.password.value;
-    save(changes);
-  };
-  const toggle = editor.querySelector(".toggle");
-  toggle.textContent = u.active ? "Deactivate account" : "Activate account";
-  toggle.onclick = () => save({active: !u.active});
-}
-$("userForm").onsubmit = async (e) => {
-  e.preventDefault();
-  if (await api("/users", "POST", Object.fromEntries(new FormData(e.target)))) { e.target.reset(); loadUsers(); }
-};
-$("changePassword").onclick = () => { $("passwordForm").reset(); $("passwordDialog").showModal(); };
-$("cancelPassword").onclick = () => $("passwordDialog").close();
-$("passwordForm").onsubmit = async (e) => {
-  e.preventDefault();
-  if (!await api("/me/password", "POST", Object.fromEntries(new FormData(e.target)))) return;
-  $("passwordDialog").close();
-  $("note").textContent = "Password changed.";
-};
-$("logout").onclick = async () => { await api("/logout", "POST"); location.href = "/login"; };
-
-(async () => {
-  me = await api("/me");
-  if (!me) return;
-  $("name").textContent = `${me.username} (${me.role})`;
-  // The same host as this page, so that the login is shared
-  const link = new URL(me.thiqa);
-  if (["127.0.0.1", "localhost"].includes(link.hostname)) link.hostname = location.hostname;
-  $("thiqaLink").href = link;
-  if (me.role === "supervisor") { $("team").hidden = false; loadUsers(); }
-  await load();
-  refresh();
-})();
-</script>
+<script src="/static/app.js"></script>
 </body>
 </html>

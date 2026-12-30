@@ -4,6 +4,7 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import auth
@@ -43,6 +44,7 @@ app = FastAPI(title="Sanad", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(thiqa.router)
 app.include_router(machines.router)
+app.mount("/static", StaticFiles(directory=HERE / "static"))
 
 
 class Report(BaseModel):

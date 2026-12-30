@@ -1,3 +1,6 @@
+import re
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 from mcp.server.mcpserver.exceptions import ToolError
@@ -593,3 +596,31 @@ def test_claude_can_join_or_separate_a_duplicate(supervisor, claude):
         mcp_server.report_fault(**report)
     assert mcp_server.report_fault(**report, same_as=1)["id"] == 1
     assert mcp_server.report_fault(**report, is_new=True)["id"] == 2
+
+
+# --- Pages ---
+
+def test_every_file_the_pages_need_is_there(supervisor):
+    for page in ("/", "/login", "/connect", "/static/style.css", "/static/app.js"):
+        text = supervisor.get(page).text
+        links = re.findall(r'"(/[a-z]+(?:/[\w.-]+)?\.(?:svg|css|js))', text)
+        links += ["/static/" + name for name in re.findall(r"url\((fonts/[\w.-]+)\)", text)]
+        assert links, page
+        for link in links:
+            assert supervisor.get(link).status_code == 200, link
+
+
+def test_every_icon_exists():
+    def read(name):
+        return (Path(__file__).parent / name).read_text(encoding="utf-8")
+
+    script = read("static/app.js")
+    icons = set(re.findall(r'id="([a-z]+)"', read("static/icons.svg")))
+    used = set(re.findall(r"icons\.svg#([a-z]+)", read("index.html")))
+    used |= set(re.findall(r'\["([a-z]+)", /', script))  # machines
+    used |= set(re.findall(r'(?:icon|button)\("([a-z]+)"', script)) | {"machine"}
+    used |= {name for line in re.findall(r"const (?:NEXT|STATES|ROLES) = .*", script)
+             for name in re.findall(r', "([a-z]+)"\]', line)}
+    used |= {name for line in re.findall(r"const tags = .*\n.*", script) for name in re.findall(r'\["([a-z]+)"', line)}
+    assert len(used) > 20
+    assert used <= icons
